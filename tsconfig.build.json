@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": ".", "outDir": "dist/server", "sourceMap": true },
+  "include": ["apps/api", "apps/worker", "packages", "db"]
+}
