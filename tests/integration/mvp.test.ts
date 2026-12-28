@@ -1,0 +1,217 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { createApp } from '../../apps/api/app.js';
+import { diskStorage } from '../../apps/api/storage.js';
+import { deliverDue, processDue } from '../../apps/worker/jobs.js';
+import { expireEvidence } from '../../apps/worker/retention.js';
+import { migrate, one } from '../../db/database.js';
+import { fixture, png } from '../support/fixture.js';
+
+let app: FastifyInstance;
+let env: Awaited<ReturnType<typeof fixture>>;
+let directory: string;
+beforeAll(async () => {
+  env = await fixture();
+  await migrate(env.db);
+  directory = await mkdtemp(join(tmpdir(), 'orins-api-'));
+  app = await createApp(env.db, diskStorage(directory));
+}, 30000);
+afterAll(async () => {
+  if (app) await app.close();
+  if (env) await env.db.close();
+  if (directory) await rm(directory, { recursive: true, force: true });
+});
+
+async function request(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, cookie?: string, payload?: object, key?: string) {
+  return app.inject({ method, url: '/api/v1' + path, payload,
+    headers: { ...(cookie ? { cookie } : {}), ...(key ? { 'idempotency-key': key } : {}) } });
+}
+const expectCode = (result: { statusCode: number; body: string }, code: number) => expect(result.statusCode, result.body).toBe(code);
+async function login(id: string, identify?: string) {
+  const response = await request('POST', '/auth/login', undefined, { email: id + '@contoh.invalid', password: env.credentials.password });
+  expectCode(response, 200);
+  const cookie = response.cookies[0]!;
+  const value = cookie.name + '=' + cookie.value;
+  if (identify) expectCode(await request('POST', '/auth/outlet/identify', value, { identityId: identify, pin: env.credentials.crewPin }), 200);
+  return value;
+}
+
+function sendImage(cookie: string, path: string, bytes = png) {
+  const boundary = 'orins_' + randomUUID().replaceAll('-', '');
+  const payload = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="contoh.png"\r\nContent-Type: image/png\r\n\r\n`),
+    bytes, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+  return app.inject({ method: 'POST', url: '/api/v1' + path, payload,
+    headers: { cookie, 'content-type': `multipart/form-data; boundary=${boundary}` } });
+}
+
+async function upload(cookie: string, ticketId?: string, slot = 'void', bytes = png) {
+  const draft = await request('POST', '/ticket-drafts', cookie, { ticketId });
+  expectCode(draft, 201);
+  const draftId = draft.json().id as string;
+  const result = await sendImage(cookie, `/ticket-drafts/${draftId}/attachments?slot=${slot}`, bytes);
+  return { draftId, result };
+}
+
+const basic = { categoryId: 'outlet-incident', title: 'CONTOH Printer', description: 'Printer tidak mencetak' };
+const voidForm = (number: string, channel: string) => ({ categoryId: 'pos-void', title: 'CONTOH Void', description: 'Pengajuan transaksi',
+  pos: { pic: 'CONTOH Crew', happenedAt: new Date(Date.now() - 3600000).toISOString(), voidKind: 'cancel', voidNo: number, channel } });
+const transition = (cookie: string, id: string, action: string, version: number, more: object = {}) =>
+  request('POST', `/tickets/${id}/transitions`, cookie, { action, version, ...more });
+
+describe('MVP dengan PostgreSQL tertanam', () => {
+  it('menahan akses sebelum PIN crew, memenuhi retry serentak, dan membatasi akses per outlet', async () => {
+    const portal = await login('outlet-a');
+    expectCode(await request('GET', '/tickets', portal), 403);
+    const crew = await login('outlet-a', 'crew-a');
+    const other = await login('outlet-b', 'crew-b');
+    const key = randomUUID();
+    const results = await Promise.all([request('POST', '/tickets', crew, basic, key), request('POST', '/tickets', crew, basic, key)]);
+    for (const result of results) expectCode(result, 201);
+    const id = results[0]!.json().id;
+    expect(results[1]!.json().id).toBe(id);
+    expectCode(await request('GET', '/tickets/' + id, other), 404);
+    expectCode(await request('POST', '/tickets', crew, { ...basic, title: 'CONTOH lain' }, key), 409);
+    expect(await one(env.db, sql`SELECT count(*)::int AS count FROM ticket_events WHERE ticket_id=${id}::uuid`)).toEqual({ count: 1 });
+    const foreign = await app.inject({ method: 'POST', url: '/api/v1/auth/logout', headers: { origin: 'https://outside.invalid', cookie: crew } });
+    expectCode(foreign, 403);
+  });
+
+  it('menjaga foto privat, memvalidasi isi, dan mengecek tiket lain berstatus Perlu Perbaikan', async () => {
+    const crew = await login('outlet-a', 'crew-a');
+    const other = await login('outlet-b', 'crew-b');
+    const sup = await login('it-supervisor');
+    const agent = await login('agent');
+    const invalid = await upload(crew, undefined, 'void', Buffer.from('bukan foto'));
+    expectCode(invalid.result, 400);
+    const form = voidForm('SM501', 'shopeefood');
+    expectCode(await request('POST', '/tickets', crew, form, randomUUID()), 400);
+    const uploaded = await upload(crew);
+    expectCode(uploaded.result, 201);
+    const attachment = uploaded.result.json().id as string;
+    const submit = await request('POST', '/tickets', crew,
+      { ...form, draftId: uploaded.draftId, attachmentIds: [attachment] }, randomUUID());
+    expectCode(submit, 201);
+    expect(submit.json().status).toBe('new');
+    const { id } = submit.json();
+    expectCode(await request('GET', `/attachments/${attachment}/content`, other), 404);
+    const read = await request('GET', `/attachments/${attachment}/content`, crew);
+    expectCode(read, 200);
+    expect(read.rawPayload.equals(png)).toBe(true);
+    expectCode(await sendImage(other, `/tickets/${id}/attachments`), 404);
+    const additional = await sendImage(crew, `/tickets/${id}/attachments`);
+    expectCode(additional, 201);
+    const detail = await request('GET', `/tickets/${id}`, crew);
+    expect(detail.json().attachments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: additional.json().id, slot: 'photo', supplemental: true }),
+      expect.objectContaining({ id: attachment, slot: 'void', supplemental: false }),
+    ]));
+    const assigned = await request('POST', `/tickets/${id}/assignments`, sup, { assigneeId: 'agent', version: 1 });
+    expectCode(assigned, 200);
+    expectCode(await request('POST', `/tickets/${id}/pos/reviews`, agent, { action: 'return', version: 2, reason: 'CONTOH bukti perlu diperbaiki' }), 200);
+    const cross = await request('POST', '/tickets/duplicate-check', other, { replacementNo: 'SM501' });
+    expectCode(cross, 200);
+    expect(cross.json()).toEqual({ duplicateWarning: true });
+    const self = await request('POST', '/tickets/duplicate-check', crew, { voidNo: 'SM501', ticketId: id });
+    expect(self.json()).toEqual({ duplicateWarning: false });
+    const corrected = await upload(crew, id);
+    expectCode(corrected.result, 201);
+    const input = { title: form.title, description: 'CONTOH revisi', pos: form.pos, draftId: corrected.draftId,
+      attachmentIds: [corrected.result.json().id], version: 3 };
+    const retryKey = randomUUID();
+    const revisions = await Promise.all([
+      request('POST', `/tickets/${id}/pos/resubmissions`, crew, input, retryKey),
+      request('POST', `/tickets/${id}/pos/resubmissions`, crew, input, retryKey),
+    ]);
+    for (const result of revisions) { expectCode(result, 200); expect(result.json().revision).toBe(2); }
+    expect(await one(env.db, sql`SELECT count(*)::int AS count FROM ticket_revisions WHERE ticket_id=${id}::uuid`)).toEqual({ count: 2 });
+    expect(await one(env.db, sql`SELECT count(*)::int AS count FROM ticket_events
+      WHERE ticket_id=${id}::uuid AND event_type='resubmitted'`)).toEqual({ count: 1 });
+  });
+
+  it('mengalihkan approval yang macet tanpa auto-approve dan menghentikan job setelah keputusan', async () => {
+    const crew = await login('outlet-a', 'crew-a');
+    const sa = await login('sa-a');
+    const backup = await login('sa-cadangan');
+    const other = await login('sa-b');
+    const result = await request('POST', '/tickets', crew, { ...basic, categoryId: 'menu-close',
+      pos: { pic: 'CONTOH Crew', happenedAt: new Date(Date.now() - 60000).toISOString(), menuScope: 'online' },
+    }, randomUUID());
+    expectCode(result, 201);
+    expect(result.json().status).toBe('approval_pending');
+    const approval = (await request('GET', '/approvals', sa)).json().find((item: { ticket_id: string }) => item.ticket_id === result.json().id);
+    expect(approval.assigned_to).toBe('sa-a');
+    expectCode(await request('POST', `/approvals/${approval.id}/decisions`, other, { decision: 'approve', version: 1 }), 404);
+    const baseline = Date.now();
+    for (const minute of [31, 61, 121, 242]) await processDue(env.db, new Date(baseline + minute * 60000));
+    const waiting = (await request('GET', '/approvals', backup)).json().find((item: { id: string }) => item.id === approval.id);
+    expect(waiting.assigned_to).toBe('sa-cadangan');
+    expectCode(await request('POST', `/approvals/${approval.id}/decisions`, sa, { decision: 'approve', version: 1 }), 403);
+    expectCode(await request('POST', `/approvals/${approval.id}/decisions`, backup, { decision: 'reject', version: 1 }), 400);
+    expectCode(await request('POST', `/approvals/${approval.id}/decisions`, backup, { decision: 'approve', version: 1 }), 200);
+    await processDue(env.db, new Date(baseline + 600 * 60000));
+    const ticket = await request('GET', '/tickets/' + result.json().id, crew);
+    expect(ticket.json().status).toBe('new');
+    const mail: string[] = [];
+    await deliverDue(env.db, async (_email, message) => { mail.push(message); });
+    expect(mail).toContain('Keputusan approval tersedia.');
+  });
+
+  it('melindungi tindakan SO dan tidak menutup tiket setelah dikembalikan ke Diproses', async () => {
+    const crew = await login('outlet-a', 'crew-a');
+    const sup = await login('it-supervisor');
+    const agent = await login('agent');
+    const submission = await request('POST', '/tickets', crew, basic, randomUUID());
+    expectCode(submission, 201);
+    const id = submission.json().id;
+    expectCode(await request('POST', `/tickets/${id}/assignments`, sup, { version: 1, assigneeId: 'agent' }), 200);
+    expectCode(await transition(agent, id, 'start', 2), 200);
+    expectCode(await transition(agent, id, 'resolve', 3, { solution: 'CONTOH Ganti konektor' }), 200);
+    expectCode(await transition(crew, id, 'confirm', 4), 403);
+    expectCode(await request('POST', '/auth/outlet/verify-supervisor', crew,
+      { identityId: 'so-demo', pin: env.credentials.crewPin, action: 'unresolved', ticketId: id, version: 4 }), 403);
+    const verification = await request('POST', '/auth/outlet/verify-supervisor', crew,
+      { identityId: 'so-demo', pin: env.credentials.soPin, action: 'unresolved', ticketId: id, version: 4 });
+    expectCode(verification, 200);
+    expectCode(await transition(crew, id, 'unresolved', 4, { reason: 'CONTOH belum dicetak', soVerification: verification.json().verification }), 200);
+    await processDue(env.db, new Date(Date.now() + 5 * 86400000));
+    expect((await request('GET', '/tickets/' + id, crew)).json().status).toBe('processing');
+    expectCode(await transition(agent, id, 'resolve', 5, { solution: 'CONTOH Ganti printer' }), 200);
+    const next = await request('POST', '/auth/outlet/verify-supervisor', crew,
+      { identityId: 'so-demo', pin: env.credentials.soPin, action: 'confirm', ticketId: id, version: 6 });
+    expectCode(next, 200);
+    expectCode(await transition(crew, id, 'confirm', 6, { soVerification: next.json().verification }), 200);
+    expect((await request('GET', '/tickets/' + id, crew)).json().status).toBe('closed');
+  });
+
+  it('mempertahankan bukti yang ditahan lalu menghapus berkas kedaluwarsa dengan audit', async () => {
+    const crew = await login('outlet-a', 'crew-a');
+    const other = await login('outlet-b', 'crew-b');
+    const admin = await login('admin');
+    const uploaded = await upload(crew);
+    expectCode(uploaded.result, 201);
+    const attachment = uploaded.result.json().id as string;
+    const created = await request('POST', '/tickets', crew, { ...voidForm('SM911', 'shopeefood'),
+      draftId: uploaded.draftId, attachmentIds: [attachment] }, randomUUID());
+    expectCode(created, 201);
+    const id = created.json().id;
+    expectCode(await transition(crew, id, 'cancel', 1, { reason: 'CONTOH batal' }), 200);
+    expectCode(await request('PUT', `/admin/tickets/${id}/evidence-hold`, crew, { hold: true, reason: 'CONTOH' }), 403);
+    expectCode(await request('PUT', `/admin/tickets/${id}/evidence-hold`, admin, { hold: true, reason: 'CONTOH sengketa' }), 200);
+    const future = new Date(Date.now() + 200 * 86400000);
+    expect(await expireEvidence(env.db, diskStorage(directory), true, future)).toBe(0);
+    expectCode(await request('GET', `/attachments/${attachment}/content`, crew), 200);
+    expectCode(await request('PUT', `/admin/tickets/${id}/evidence-hold`, admin, { hold: false, reason: 'CONTOH selesai' }), 200);
+    expect(await expireEvidence(env.db, diskStorage(directory), false, future)).toBe(0);
+    expectCode(await request('GET', `/attachments/${attachment}/content`, crew), 200);
+    expect(await expireEvidence(env.db, diskStorage(directory), true, future)).toBe(0);
+    expectCode(await request('GET', `/attachments/${attachment}/content`, crew), 410);
+    expectCode(await request('GET', `/attachments/${attachment}/content`, other), 404);
+    expect(await one(env.db, sql`SELECT count(*)::int AS count FROM ticket_events
+      WHERE ticket_id=${id}::uuid AND event_type='evidence_expired'`)).toEqual({ count: 1 });
+  });
+});
