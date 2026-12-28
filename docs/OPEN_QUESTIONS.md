@@ -3,6 +3,7 @@
 | Kapan diperlukan | Pertanyaan | Rancangan sementara |
 |---|---|---|
 | Sebelum menetapkan deploy | Apa penyedia hosting, OS, domain, konfigurasi TLS, dan periode kuota bandwidth? Di mana PostgreSQL dan bukti aktif akan ditempatkan? | Target dikonfirmasi 2 vCPU, RAM 8 GB, NVMe 100 GB, bandwidth 8 TB. Backup harus berada di luar server. |
+| Sebelum inisialisasi ulang | Basis data lama mana yang boleh diinisialisasi ulang? | Gunakan baseline bigint untuk skema baru yang kosong. Basis data lama tetap utuh sampai pengguna menentukan target. UUID/kode unik tetap dipakai sebagai pengenal API. |
 | FASE 1 · identitas | Apakah email outlet yang dipakai SO adalah akun bersama crew atau akun terpisah? Siapa yang menerbitkan, mereset, dan mencabut PIN SO? Apa penyedia autentikasi serta sumber identitas crew, office, dan IT? | Sesi email outlet hanya memberi konteks outlet. Aksi SO memerlukan identitas yang ditugaskan dan PIN pribadi SO untuk tiap tindakan. SA memakai email pribadi dengan cakupan area. |
 | FASE 1 · sumber master | Apa sumber resmi master outlet dan pemetaan outlet ke area, serta siapa yang mengelolanya? Apakah OrinsCorp menyediakan master tersebut? | Sumber belum dikonfirmasi. Jika perlu seed, labeli semua entri fiktif CONTOH. |
 | FASE 1 · akses dan routing | Tim IT mana yang menangani Void, Buka Menu, dan Tutup Menu per area? Siapa yang mengelola tiket belum ditugaskan dan perpindahan tim? | Tim IT tujuan per subkategori POS dapat diatur admin. Cakupan agent mengikuti tim yang ditugaskan. |

@@ -47,6 +47,8 @@ SA adalah Supervisor Area. SO adalah Supervisor Outlet.
 
 Hak akses ditegakkan di server pada setiap query dan file, bukan hanya disembunyikan di UI.
 
+Pada FASE 1, admin membuat akun individual office dan mengaitkannya ke master departemen. Departemen diambil otomatis dari akun oleh server. Karyawan office hanya dapat melihat tiket, lampiran, dan riwayat miliknya. Gunakan data berlabel CONTOH untuk demonstrasi.
+
 Ikuti sistem login yang ada. Login email outlet memberi konteks outlet. Crew memilih identitas dan memakai PIN sendiri. Untuk konfirmasi selesai, laporan masalah belum beres, rating, dan keputusan approval SO sesuai fase, server wajib memverifikasi identitas SO, PIN pribadi, dan penugasan aktif pada outlet tiket. SA memakai email pribadi dengan cakupan sesuai penugasan. Penggunaan kredensial email yang sama oleh SO dan crew masih perlu dikonfirmasi.
 
 ## 5. Jenis tiket
@@ -59,7 +61,7 @@ Ikuti sistem login yang ada. Login email outlet memberi konteks outlet. Crew mem
 ## 6. Kategori awal (Kategori > Subkategori, bisa diubah admin)
 - **Transaksi POS**: Void Transaksi, Buka Menu, dan Tutup Menu diproses tim IT yang ditetapkan admin. Catat tim tujuan yang perlu dikonfirmasi di `docs/OPEN_QUESTIONS.md`. Lihat bagian 7A.
 - **IT Outlet**: POS/kasir, printer struk, QRIS/EDC, internet, Wi-Fi, tablet order online (GoFood/GrabFood/ShopeeFood), CCTV.
-- **IT Office**: laptop/PC, email, akun dan password, jaringan, printer, software, akses baru.
+- **IT Office**: laptop/PC, email, akun dan password, jaringan, printer, software, akses baru. Admin mengatur cakupan kategori untuk office, outlet, atau keduanya. Kategori Transaksi POS khusus outlet.
 
 Tiap subkategori punya: tim tujuan, prioritas default, SLA, field tambahan (form builder), wajib foto atau tidak, butuh approval atau tidak. Contoh field tambahan: kode aset (perangkat), nomor transaksi (POS).
 
@@ -202,6 +204,7 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 - Kompres foto di perangkat (maks. sisi panjang 1600 px). Nomor transaksi pada bukti harus tetap terbaca.
 - Daftar tiket tampil < 2 detik (p95) pada data 100.000 tiket; pagination dan index di server.
 - PostgreSQL: migration berversi, foreign key dan constraint, waktu disimpan sebagai `timestamptz`, file disimpan di luar database (database hanya metadata).
+- Pakai `id bigint GENERATED ALWAYS AS IDENTITY` sebagai primary key untuk entitas. Tabel relasi dapat memakai key komposit. Nomor tiket UNIQUE. Gunakan FK yang diindeks dan ON DELETE RESTRICT pada master dan transaksi, serta FK komposit yang mencegah lampiran dirujuk oleh revisi tiket lain. CHECK mewajibkan tepat satu lokasi tiket, outlet atau departemen. Audit append-only. Inisialisasi baseline ini pada database kosong yang dipilih. Database versi lama memerlukan persetujuan terpisah sebelum diinisialisasi ulang.
 - Keamanan: validasi input server, proteksi XSS/CSRF/SQL injection, rate limit, validasi tipe dan ukuran file, lampiran tidak bisa diakses publik, hash password/PIN, lockout, session timeout, audit log append-only.
 - Data pribadi mengikuti UU PDP (UU 27/2022): minimalkan data dan atur retensi.
 - Secrets hanya di environment variable; sediakan `.env.example`.
@@ -209,7 +212,7 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 - API terdokumentasi (OpenAPI) dan webhook, supaya nanti bisa menerima alert dari MikroTik/Omada untuk membuat tiket otomatis.
 
 ## 15. Fase
-1. **MVP**: auth dan verifikasi SO, role, master outlet, kategori, buat/kelola tiket, form Void, Buka Menu, dan Tutup Menu, approval SA dengan pengingat, eskalasi dan pengganti, routing IT yang dapat diatur admin, idempotency submit/kirim ulang dan penolakan final, lampiran privat, komentar, assignment, notifikasi in-app dan email.
+1. **MVP**: auth dan verifikasi SO, akun individual office yang dibuat admin, master outlet/departemen, kategori IT Office dan departemen otomatis, tiket pribadi office, form Void, Buka Menu, dan Tutup Menu, approval SA dengan pengingat, eskalasi dan pengganti, routing IT yang dapat diatur admin, idempotency submit/kirim ulang dan penolakan final, lampiran privat, komentar, assignment, notifikasi in-app dan email.
 2. **SLA**: kalender, eskalasi, automation, duplikat, tiket induk-anak, dashboard dasar, PWA offline.
 3. **Operasional**: katalog, approval, aset, QR, preventive maintenance, vendor.
 4. **Insight**: knowledge base, laporan lengkap, export, rating.
@@ -220,6 +223,7 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 - Lint, type check, unit test, integration test, dan build lulus.
 - Test wajib FASE 1: hak akses lintas outlet/area, PIN SO, transisi dan alasan wajib, penugasan approval tertunda tanpa auto-approve, validasi bukti, kondisi khusus dan cakupan duplikat Void, serta retry dan konkurensi submit/kirim ulang. Test jam SLA dan submit ganda saat offline masuk FASE 2.
 - E2E: crew membuat tiket > agent mengerjakan > supervisor outlet mengonfirmasi.
+- E2E office: pelapor membuat tiket > IT mengerjakan > Selesai > pelapor mengonfirmasi. Uji juga Masalah belum beres sebelum penutupan dan percobaan akses tiket/lampiran oleh karyawan lain.
 - Screenshot layar utama pada lebar 360, 768, dan 1440 px, light dan dark.
 - README, panduan deploy, rollback, dan panduan singkat untuk crew outlet.
 - Laporan akhir: yang selesai, yang belum, asumsi, dan risiko.

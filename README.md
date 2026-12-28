@@ -11,12 +11,14 @@ Helpdesk IT untuk kantor dan outlet Martabak Pizza Orins. FASE 1 mencakup tiket 
 ## Menjalankan development
 
 1. Gunakan Node.js 24 atau lebih baru, jalankan `npm ci`, lalu salin `.env.example` ke `.env`. Simpan nilai sensitif hanya di environment lokal.
-2. Siapkan PostgreSQL kosong dengan `DATABASE_URL`. Untuk percobaan satu proses tanpa server eksternal, atur `EMBEDDED_PG_DIRECTORY=data/dev` dan biarkan `DATABASE_URL` kosong. Jangan jalankan dua proses pada direktori PostgreSQL tertanam yang sama.
+2. Siapkan PostgreSQL kosong dengan `DATABASE_URL`. Untuk percobaan satu proses tanpa server eksternal, atur `EMBEDDED_PG_DIRECTORY=data/dev-baru` dan biarkan `DATABASE_URL` kosong. Baseline bigint ada di `db/migrations/current/`. Migrator akan menolak database versi lama dan skema yang sudah berisi tabel saat baseline belum tercatat. Jangan jalankan dua proses pada direktori PostgreSQL tertanam yang sama.
 3. Jalankan `npm run db:migrate`. Isi `SEED_PASSWORD` (minimal 12 karakter) dan dua PIN numerik berbeda melalui environment lokal, lalu jalankan `npm run db:seed`. Seed sintetis menggunakan domain `contoh.invalid`, misalnya `outlet-a@contoh.invalid`, `sa-a@contoh.invalid`, `it-supervisor@contoh.invalid`, `agent@contoh.invalid`, dan `admin@contoh.invalid`.
 4. Jalankan `npm run dev` dan `npm run dev:web` di terminal terpisah. Buka URL Vite yang ditampilkan. Alternatifnya, jalankan `npm run build` lalu `npm start` untuk menyajikan hasil build dan API dari server yang sama.
 5. Jalankan `npm run worker` sebagai proses terpisah dengan koneksi PostgreSQL eksternal untuk pengingat, tutup otomatis, dan SMTP. Jika SMTP belum disetel, notifikasi in-app tetap tersedia dan pekerjaan email tetap di antrean.
 
 Crew login dengan akun outlet, pilih profil crew, lalu masukkan PIN crew. Dari **Buat tiket**, pilih kategori, unggah bukti bila diperlukan, isi formulir, dan kirim. Pengajuan POS yang wajib approval akan terlihat oleh SA yang ditugaskan sebelum Supervisor IT menugaskannya ke agent. Verifikasi identitas dan PIN SO diperlukan untuk konfirmasi selesai dan pelaporan masalah belum beres pada tiket outlet.
+
+Untuk mencoba alur office, masuk sebagai admin. Gunakan master departemen seed `office` (CONTOH Office) atau buat departemen sintetis lewat **Admin → departments**. Lewat **Admin → accounts**, buat akun dengan role `office`, `departmentId` yang sesuai, email contoh, nama berlabel **CONTOH**, dan password individual yang dihasilkan untuk pengujian. Seed tidak membuat akun karyawan office. Setelah login, karyawan dapat memilih kategori office, melihat departemen yang terisi otomatis, dan mengonfirmasi atau mengembalikan solusi tiketnya sendiri.
 
 ## Verifikasi
 

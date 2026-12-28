@@ -2,7 +2,7 @@
 
 - Baca [prompt proyek](PROMPT_CODEX_Orins_Helpdesk_v3.md), [rencana fase](PLANS.md), dan seluruh dokumen di `docs/` sebelum mengubah repo. Ajukan usulan perubahan prompt di [OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md#usulan-perubahan-prompt-proyek-untuk-persetujuan) sebelum mengubah file prompt.
 - Kerjakan satu fase per giliran. Laporkan hasil dan bukti verifikasi, lalu tunggu persetujuan sebelum melanjutkan. Penulisan kode aplikasi dimulai setelah FASE 0 disetujui.
-- Struktur repo mencakup `apps/web` (React), `apps/api` (Fastify), `apps/worker` (pemrosesan latar), `packages` (kontrak bersama), `db/migrations` (migrasi PostgreSQL), `tests`, dan dokumen desain di `docs/`.
+- Struktur repo mencakup `apps/web` (React), `apps/api` (Fastify), `apps/worker` (pemrosesan latar), `packages` (kontrak bersama), `db/migrations/current` (baseline PostgreSQL untuk database kosong), `tests`, dan dokumen desain di `docs/`. Pertahankan migrasi legacy dan isi database lama sampai target inisialisasi ulang ditetapkan.
 - Gunakan perintah di [README](README.md) untuk setup, migrasi dan seed CONTOH, run, lint, type check, test, build, deploy, dan rollback. PostgreSQL tertanam tersedia untuk development satu proses dan pengujian. Gunakan PostgreSQL eksternal untuk API dan worker yang berjalan terpisah.
 - Gunakan TypeScript `strict` pada frontend dan backend, PostgreSQL dengan migrasi berversi, foreign key dan constraint, serta `timestamptz` untuk waktu kejadian. Tampilkan waktu dalam Asia/Jakarta.
 - Gunakan UI Bahasa Indonesia dengan string yang siap i18n, token Material Design 3, dan primitive aksesibel. Ikuti spesifikasi aksesibilitas, ukuran layar, dan status UI dalam prompt.
