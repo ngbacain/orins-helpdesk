@@ -106,6 +106,24 @@ test('B4/B5 crew mengirim insiden lewat kategori ikon, foto dan satu kalimat', a
   } finally { await page.close(); }
 });
 
+test('Buka Menu dan Tutup Menu membuat judul otomatis', async ({ browser }) => {
+  const page = await browser.newPage({ baseURL: fixture.url });
+  try {
+    await login(page, 'outlet-a', true);
+    for (const name of ['Buka Menu', 'Tutup Menu']) {
+      await page.getByRole('button', { name: 'Buat tiket', exact: true }).click();
+      const category = page.getByRole('button', { name, exact: true });
+      await expect(category.locator('[aria-hidden=true]')).toBeVisible();
+      await category.click();
+      await expect(page.getByRole('textbox', { name: 'Judul', exact: true })).toHaveCount(0);
+      await page.getByLabel('Detail masalah', { exact: true }).fill('CONTOH menu kopi');
+      await page.getByRole('button', { name: 'Kirim tiket', exact: true }).click();
+      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Tiket', exact: true }).click();
+    }
+  } finally { await page.close(); }
+});
+
 test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmasi', async ({ browser }, info) => {
   const outletContext = await browser.newContext({ baseURL: fixture.url, viewport: { width: 360, height: 800 }, colorScheme: 'light' });
   const saContext = await browser.newContext({ baseURL: fixture.url });
@@ -118,13 +136,21 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await capture(crew, 'portal', info);
     await crew.getByRole('button', { name: 'Buat tiket', exact: true }).click();
     await crew.getByRole('button', { name: 'Void Transaksi', exact: true }).click();
-    await capture(crew, 'formulir-void', info);
+    await expect(crew.getByRole('textbox', { name: 'Judul', exact: true })).toHaveCount(0);
+    await crew.getByRole('combobox', { name: 'Jenis Void', exact: true }).selectOption('replace');
+    const form = crew.locator('.form-panel form');
+    const fieldOrder = await form.locator('[name="pic"], [name="channel"], [name="voidKind"], [name="voidNo"], [name="void"], [name="replacementNo"], [name="replacement"], [name="description"]')
+      .evaluateAll(elements => elements.map(element => element.getAttribute('name')));
+    expect(fieldOrder).toEqual(['pic', 'channel', 'voidKind', 'voidNo', 'void', 'replacementNo', 'replacement', 'description']);
+    await expect(form.getByText('Unggah foto', { exact: true })).toHaveCount(2);
+    await crew.getByRole('combobox', { name: 'Jenis Void', exact: true }).selectOption('cancel');
     await crew.getByLabel('Bukti transaksi Void').setInputFiles({ name: 'contoh.png', mimeType: 'image/png', buffer: png });
-    await crew.getByLabel('Judul', { exact: true }).fill('CONTOH Void E2E');
+    await expect(form.getByRole('img', { name: 'Pratinjau Bukti transaksi Void', exact: true })).toBeVisible();
     await crew.getByLabel('Detail masalah', { exact: true }).fill('CONTOH pesanan Takeaway dibatalkan');
     await crew.getByLabel('Nomor transaksi Void').fill('SM90001');
+    await capture(crew, 'formulir-void', info);
     await crew.getByRole('button', { name: 'Kirim tiket', exact: true }).click();
-    await expect(crew.getByRole('heading', { name: 'CONTOH Void E2E' })).toBeVisible();
+    await expect(crew.getByRole('heading', { name: 'Void Transaksi · SM90001' })).toBeVisible();
     await expect(crew.getByText('P2 · Menunggu Approval', { exact: true })).toBeVisible();
     await expect(crew.getByText(/Nama Outlet: CONTOH Outlet A/)).toBeVisible();
     await expect(crew.getByRole('img', { name: 'Bukti tiket' })).toBeVisible();
@@ -132,21 +158,21 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     const sa = await saContext.newPage();
     await login(sa, 'sa-a');
     await sa.getByRole('button', { name: 'Approval', exact: true }).click();
-    await expect(sa.getByRole('button', { name: /CONTOH Void E2E/ })).toBeVisible();
+    await expect(sa.getByRole('button', { name: /Void Transaksi · SM90001/ })).toBeVisible();
     await capture(sa, 'approval', info);
-    await sa.getByRole('button', { name: /CONTOH Void E2E/ }).click();
+    await sa.getByRole('button', { name: /Void Transaksi · SM90001/ }).click();
     await sa.getByRole('button', { name: 'Setujui', exact: true }).click();
     await sa.getByRole('dialog').getByRole('button', { name: 'Setujui', exact: true }).click();
     await expect(sa.getByText('P2 · Baru', { exact: true })).toBeVisible();
 
     const supervisor = await itContext.newPage();
     await login(supervisor, 'it-supervisor');
-    await expect(supervisor.getByRole('button', { name: /CONTOH Void E2E/ })).toBeVisible();
+    await expect(supervisor.getByRole('button', { name: /Void Transaksi · SM90001/ })).toBeVisible();
     await capture(supervisor, 'antrean-it', info);
     await supervisor.getByRole('button', { name: 'Kanban', exact: true }).click();
     await expect(supervisor.getByRole('heading', { name: 'Baru', exact: true })).toBeVisible();
     await supervisor.getByRole('button', { name: 'Tabel', exact: true }).click();
-    await supervisor.getByRole('button', { name: /CONTOH Void E2E/ }).click();
+    await supervisor.getByRole('button', { name: /Void Transaksi · SM90001/ }).click();
     await supervisor.getByRole('button', { name: 'Tugaskan', exact: true }).click();
     await supervisor.getByRole('combobox', { name: 'Agent IT', exact: true }).selectOption('agent');
     await supervisor.getByRole('dialog').getByRole('button', { name: 'Tugaskan', exact: true }).click();
@@ -154,7 +180,7 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
 
     const agent = await agentContext.newPage();
     await login(agent, 'agent');
-    await agent.getByRole('button', { name: /CONTOH Void E2E/ }).click();
+    await agent.getByRole('button', { name: /Void Transaksi · SM90001/ }).click();
     await agent.getByRole('button', { name: 'Mulai proses', exact: true }).click();
     await agent.getByRole('dialog').getByRole('button', { name: 'Mulai proses', exact: true }).click();
     await agent.getByRole('button', { name: 'Selesaikan', exact: true }).click();
@@ -163,7 +189,7 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await expect(agent.getByText('P2 · Selesai', { exact: true })).toBeVisible();
 
     await crew.getByRole('button', { name: 'Tiket', exact: true }).click();
-    await crew.getByRole('button', { name: /CONTOH Void E2E/ }).click();
+    await crew.getByRole('button', { name: /Void Transaksi · SM90001/ }).click();
     await crew.getByRole('button', { name: 'Konfirmasi selesai', exact: true }).click();
     await crew.getByRole('combobox', { name: 'Identitas SO', exact: true }).selectOption('so-demo');
     await crew.getByLabel('PIN SO', { exact: true }).fill(fixture.credentials.soPin);

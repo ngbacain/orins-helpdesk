@@ -16,6 +16,35 @@ function defaultTime(previous: unknown) {
   return formatJakarta.format(previous ? new Date(String(previous)) : new Date()).replace(' ', 'T');
 }
 
+function PhotoUpload({ slot, required, existing }: { slot: Slot; required: boolean; existing: Evidence[] }) {
+  const [file, setFile] = useState<File>();
+  const [preview, setPreview] = useState('');
+  const label = fileLabels[slot];
+  useEffect(() => {
+    if (!file) {
+      setPreview('');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  return <div className="photo-upload">
+    <label>
+      <span>{label}</span>
+      <span className="button photo-upload-button">
+        <span aria-hidden="true">{file ? copy.gantiFoto : copy.unggahFoto}</span>
+        <input name={slot} aria-label={label} type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
+          required={required && !existing.length} onChange={event => setFile(event.currentTarget.files?.[0])} />
+      </span>
+    </label>
+    {preview && <img className="photo-preview" src={preview} alt={`${copy.pratinjau} ${label}`} />}
+    {file ? <span className="hint">{file.name}</span>
+      : existing.map(evidence => <span className="hint" key={evidence.id}>{evidence.filename} {copy.tersedia}</span>)}
+  </div>;
+}
+
 export function TicketForm({ viewer, edit, onDone }: {
   viewer: Viewer; edit?: TicketDetail; onDone: (id: string, warning: boolean) => void;
 }) {
@@ -43,10 +72,11 @@ export function TicketForm({ viewer, edit, onDone }: {
   const category = categories.find(item => item.id === categoryId);
   const isVoid = category?.kind === 'void';
   const isMenu = category?.kind === 'menu_open' || category?.kind === 'menu_close';
+  const isPos = isVoid || isMenu;
   const special = channel === 'gofood' || channel === 'grabfood';
   const replace = isVoid && voidKind === 'replace';
-  const crewSelection = viewer.role === 'outlet' && !edit;
-  const quickIncident = crewSelection && category?.kind === 'incident' && !category.form_fields.length;
+  const categoryTiles = !edit && (viewer.role === 'outlet' || viewer.role === 'sa');
+  const quickIncident = !edit && viewer.role === 'outlet' && category?.kind === 'incident' && !category.form_fields.length;
   const slots: Slot[] = isVoid ? (replace ? ['void', 'replacement'] : ['void']) : ['photo'];
   const existing = (slot: Slot): Evidence[] => edit?.attachments.filter(file => file.slot === slot && !file.purged_at && !file.supplemental) ?? [];
 
@@ -76,7 +106,7 @@ export function TicketForm({ viewer, edit, onDone }: {
             attachmentIds.push(uploaded.id);
           }
         }
-        const pos = isVoid || isMenu ? {
+        const pos = isPos ? {
           pic: text('pic'), happenedAt: new Date(date.toString() + 'T' + time.toString() + '+07:00').toISOString(),
           ...(isVoid ? { channel, voidKind, voidNo: text('voidNo'),
             replacementNo: replace ? text('replacementNo') : undefined, exception: special ? exception : undefined,
@@ -85,8 +115,10 @@ export function TicketForm({ viewer, edit, onDone }: {
         } : undefined;
         const fields = Object.fromEntries((category?.form_fields ?? []).map(field => [field.key, text('field_' + field.key)]));
         const description = text('description');
+        const title = category?.kind === 'void' ? `${category.name} · ${text('voidNo').toUpperCase()}`
+          : isMenu && category ? category.name : quickIncident ? description : text('title');
         operation.current = { key: crypto.randomUUID(), body: {
-          title: quickIncident ? description.slice(0, 160) : text('title'), description, pos, fields, draftId: draft?.id, attachmentIds,
+          title: title.slice(0, 160), description, pos, fields, draftId: draft?.id, attachmentIds,
           ...(edit ? { version: edit.version } : { categoryId, outletId, contact: text('contact') || undefined }),
         } };
       }
@@ -118,14 +150,14 @@ export function TicketForm({ viewer, edit, onDone }: {
     <h1>{edit ? copy.koreksiPengajuan : copy.buatTiket}</h1>
     <form onSubmit={submit} onChange={() => { operation.current = null; }}>
       <fieldset disabled={pending}>
-        {crewSelection && <fieldset><legend>{copy.kategori}</legend><div className="category-grid">
+        {categoryTiles && <fieldset><legend>{copy.kategori}</legend><div className="category-grid">
           {categories.map(item => <Button key={item.id} className="button category-tile" aria-pressed={categoryId === item.id}
             onPress={() => { setCategory(item.id); operation.current = null; }}>
             <span aria-hidden="true">{{ incident: '⚠', request: '✎', void: '⊘', menu_open: '＋', menu_close: '−' }[item.kind]}</span>
             {item.name}
           </Button>)}
         </div></fieldset>}
-        {!edit && !crewSelection && <label>{copy.kategori}<select value={categoryId} onChange={event => setCategory(event.target.value)} required>
+        {!edit && !categoryTiles && <label>{copy.kategori}<select value={categoryId} onChange={event => setCategory(event.target.value)} required>
           {categories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>}
         {!edit && viewer.role === 'sa' && <label>{copy.outlet}<select name="outletId" required>
@@ -135,16 +167,7 @@ export function TicketForm({ viewer, edit, onDone }: {
         </label>}
         {viewer.role === 'office' && <label>{copy.departemen}<input value={viewer.department_name ?? ''} readOnly />
         </label>}
-        {slots.map(slot => <label key={slot}>{fileLabels[slot]}
-          <input name={slot} type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
-            required={Boolean((slot !== 'photo' || category?.photo_required || quickIncident) && !existing(slot).length)} />
-          {existing(slot).map(file => <span className="hint" key={file.id}>{file.filename} {copy.tersedia}</span>)}
-        </label>)}
-        {!quickIncident && <label>{copy.judul}<input name="title" required maxLength={160} defaultValue={edit?.title} /></label>}
-        {quickIncident ? <label>{copy.detailMasalah}<input name="description" required maxLength={240} placeholder={copy.tulisMasalahDalamSatuKalimat} /></label>
-          : <label>{copy.detailMasalah}<textarea name="description" required maxLength={4000} defaultValue={edit?.description} /></label>}
-        {viewer.role === 'office' && !edit && <label>{copy.kontak}<input name="contact" maxLength={150} /></label>}
-        {(isVoid || isMenu) && <>
+        {isPos && <>
           <label>{copy.namaPic}<input name="pic" required maxLength={100} defaultValue={String(edit?.form.pic ?? viewer.crew_name ?? viewer.display_name)} /></label>
           <div className="date-time">
             <DatePicker value={date} isRequired maxValue={today('Asia/Jakarta')} onChange={value => {
@@ -170,26 +193,39 @@ export function TicketForm({ viewer, edit, onDone }: {
             </TimeField>
           </div>
         </>}
-        {isMenu && <label>{copy.cakupanPenjualan}<select name="menuScope" defaultValue={String(edit?.form.menuScope ?? 'all')}>
+        {isMenu && <label>{copy.jenisTransaksi}<select name="menuScope" defaultValue={String(edit?.form.menuScope ?? 'all')}>
           {Object.entries(menuScopeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>}
         {isVoid && <>
-          <label>{copy.jenisTransaksi}<select value={channel} onChange={event => setChannel(event.target.value)}>
+          <label>{copy.jenisTransaksi}<select name="channel" value={channel} onChange={event => setChannel(event.target.value)}>
             {Object.entries(channelLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
-          <label>{copy.jenisVoid}<select value={voidKind} onChange={event => setVoidKind(event.target.value)}>
+          <label>{copy.jenisVoid}<select name="voidKind" value={voidKind} onChange={event => setVoidKind(event.target.value)}>
             {Object.entries(voidKindLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
-          <label>{copy.nomorTransaksiVoid}<input name="voidNo" required pattern="[Ss][Mm][0-9]+" defaultValue={String(edit?.form.voidNo ?? '')}
-            onBlur={event => void checkDuplicate(event.target.form)} /></label>
-          {replace && <label>{copy.nomorTransaksiPengganti}<input name="replacementNo" required pattern="[Ss][Mm][0-9]+"
-            defaultValue={String(edit?.form.replacementNo ?? '')} onBlur={event => void checkDuplicate(event.target.form)} /></label>}
+          <div className="transaction-evidence">
+            <div>
+              <label>{copy.nomorTransaksiVoid}<input name="voidNo" required pattern="[Ss][Mm][0-9]+"
+                defaultValue={String(edit?.form.voidNo ?? '')} onBlur={event => void checkDuplicate(event.target.form)} /></label>
+              <PhotoUpload slot="void" required existing={existing('void')} />
+            </div>
+            {replace && <div>
+              <label>{copy.nomorTransaksiPengganti}<input name="replacementNo" required pattern="[Ss][Mm][0-9]+"
+                defaultValue={String(edit?.form.replacementNo ?? '')} onBlur={event => void checkDuplicate(event.target.form)} /></label>
+              <PhotoUpload slot="replacement" required existing={existing('replacement')} />
+            </div>}
+          </div>
           {warning && <p className="notice" role="status">{copy.nomorTransaksiJugaDigunakanPadaPengajuanLain}</p>}
           {special && <label>{copy.kondisiKhusus}<select required value={exception} onChange={event => setException(event.target.value)}>
             <option value="">{copy.pilihKondisi}</option>{Object.entries(exceptionLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>}
           {special && exception === 'other' && <label>{copy.keteranganKondisi}<textarea name="exceptionDetail" required maxLength={500} defaultValue={String(edit?.form.exceptionDetail ?? '')} /></label>}
         </>}
+        {!isVoid && <PhotoUpload key={categoryId} slot="photo" required={Boolean(category?.photo_required || quickIncident)} existing={existing('photo')} />}
+        {!isPos && !quickIncident && <label>{copy.judul}<input name="title" required maxLength={160} defaultValue={edit?.title} /></label>}
+        {quickIncident ? <label>{copy.detailMasalah}<input name="description" required maxLength={240} placeholder={copy.tulisMasalahDalamSatuKalimat} /></label>
+          : <label>{copy.detailMasalah}<textarea name="description" required maxLength={4000} defaultValue={edit?.description} /></label>}
+        {viewer.role === 'office' && !edit && <label>{copy.kontak}<input name="contact" maxLength={150} /></label>}
         {category?.form_fields.map(field => <label key={field.key}>{field.label}
           <input name={'field_' + field.key} maxLength={500} required={field.required}
             defaultValue={(edit?.form.fields as Record<string, string> | undefined)?.[field.key] ?? ''} />

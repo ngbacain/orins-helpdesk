@@ -72,6 +72,8 @@ export const copy = {
   formatVoid: "Format Void",
   fotoBaru: "Foto baru",
   fotoPendukung: "Foto pendukung",
+  gantiFoto: "Ganti foto",
+  pratinjau: "Pratinjau",
   fotoPendukungDitambahkan: "Foto pendukung ditambahkan",
   fotoWajib: "Foto wajib",
   gantiIdentitas: "Ganti identitas",

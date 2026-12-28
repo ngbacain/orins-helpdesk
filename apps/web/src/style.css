@@ -203,8 +203,14 @@ summary { cursor: pointer; padding-block: var(--space-2); }
   *, *::before, *::after { transition-duration: 0s !important; }
 }
 .category-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .5rem; }
-.category-tile { display: flex; min-height: 4rem; flex-direction: column; align-items: flex-start; justify-content: center; gap: .25rem; }
-.category-tile span { font-size: 1.25rem; }
+.category-tile { display: flex; min-block-size: 6rem; flex-direction: column; align-items: center; justify-content: center; gap: .25rem; text-align: center; }
+.category-tile span { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; border-radius: 50%; background: var(--secondary-container); color: var(--on-secondary-container); font-size: 1.875rem; line-height: 1; }
+.transaction-evidence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--space-3); }
+.transaction-evidence > div, .photo-upload { display: grid; align-content: start; gap: var(--space-2); min-inline-size: 0; }
+.photo-upload-button { position: relative; justify-self: start; cursor: pointer; }
+.photo-upload-button:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.photo-upload-button input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: inherit; }
+.photo-preview { display: block; max-inline-size: 100%; max-block-size: 12rem; object-fit: contain; border-radius: var(--shape-small); }
 .ticket-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin-block: 1rem; }
 .ticket-meta dt { color: var(--on-surface-variant); font-size: .875rem; }
 .ticket-meta dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
