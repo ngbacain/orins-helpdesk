@@ -4,18 +4,26 @@
 
 Folder proyek memiliki Git tanpa commit lokal saat diperiksa. Branch GitHub `main` saat itu hanya berisi file prompt yang identik dengan salinan di Desktop. Tidak ditemukan kode Intranet OrinsCorp, login, master outlet, atau inventaris aset di repo ini. Rancangan berikut mengasumsikan aplikasi baru. Jika Intranet terpisah dikonfirmasi, periksa stack dan kontraknya sebelum FASE 1 agar login dan master resmi dapat dipakai ulang. Jika stack Intranet berbeda dari TypeScript/PostgreSQL, ajukan opsi integrasi atau migrasi untuk diputuskan sebelum implementasi.
 
-Helpdesk menangani laporan dan permintaan IT untuk office serta outlet. Void Transaksi dan Buka Menu adalah tiket ke tim SA. Cakupan desain minimal 200 outlet, 1.000 pengguna, dan 100.000 tiket per tahun. Target pengalaman utama adalah crew bisa mengirim insiden sederhana dari HP dalam kurang dari 60 detik. Server target belum ditentukan. [Keputusan terbuka](OPEN_QUESTIONS.md) mencatat dependensi infrastruktur dan aturan bisnis.
+Helpdesk menangani laporan dan permintaan IT untuk office serta outlet. Void Transaksi dan Buka Menu adalah tiket ke tim SA. Cakupan desain minimal 200 outlet, 1.000 pengguna, dan 100.000 tiket per tahun. Target pengalaman utama adalah crew bisa mengirim insiden sederhana dari HP dalam kurang dari 60 detik.
+
+| Keputusan | Status |
+|---|---|
+| Server target | 2 vCPU, RAM 8 GB, disk NVMe 100 GB, bandwidth 8 TB. Hosting dan OS belum dikonfirmasi. |
+| Login supervisor | Supervisor Outlet memakai email outlet. Supervisor Area memakai email pribadi. Penyedia autentikasi dan metode verifikasi kredensial belum dikonfirmasi. |
+| Sumber data outlet | Sumber master outlet dan pemetaan outlet ke area belum dikonfirmasi. |
+
+Lihat [keputusan terbuka](OPEN_QUESTIONS.md) untuk informasi yang diperlukan sebelum menetapkan integrasi dan deploy.
 
 ## Arsitektur usulan
 
 - **Web** · React dengan TypeScript `strict`, responsif dan siap PWA. Bahasa Indonesia dengan string i18n, waktu Asia/Jakarta. Gunakan primitive aksesibel dan token CSS M3. Turunkan skema light/dark memakai Material Color Utilities dengan sumber ungu `#5B338A`, pink `#FF009C`, dan kuning `#FFCE00`. Pakai pasangan role `on-*` dan verifikasi kontras WCAG 2.1 AA. Status dan prioritas memakai label dan ikon. Siapkan uji keyboard, screen reader, target sentuh 48 px, dan kontras.
-- **API** · Node.js dengan TypeScript `strict` sebagai aplikasi modular. Modul identitas, organisasi, tiket, dan notifikasi membentuk MVP. Kontrak REST/OpenAPI dan validasi server menyertai tiap fase. Tetapkan hak akses saat membentuk query dan saat mengubah data. Terapkan validasi input, proteksi XSS/CSRF, kueri berparameter, rate limit, hash untuk kredensial lokal, lockout, dan kedaluwarsa sesi.
-- **Identitas** · Usulkan sesi cookie aman dengan akun individual office/IT. Pada akun outlet bersama, pemilihan crew dan verifikasi PIN menghasilkan identitas tindakan yang dibatasi ke outlet. Catat akun sesi dan crew aktual pada audit. QR, ID, dan nomor tiket tetap memerlukan otorisasi server.
+- **API** · Node.js dengan TypeScript `strict` sebagai aplikasi modular. Modul identitas, organisasi, tiket, dan notifikasi membentuk MVP. Kontrak REST/OpenAPI dan validasi server menyertai tiap fase. Tetapkan hak akses saat membentuk query dan saat mengubah data. Terapkan validasi input, proteksi XSS/CSRF, kueri berparameter, rate limit, hash untuk kredensial lokal, lockout, dan kedaluwarsa sesi. Lihat [pilihan framework API, ORM, dan library UI](../PLANS.md#pilihan-teknologi).
+- **Identitas** · Usulkan sesi cookie aman dengan akun individual office/IT. Supervisor Outlet login dengan email outlet dan aksesnya dibatasi ke outlet yang ditugaskan dalam areanya. Supervisor Area login dengan email pribadi dan aksesnya dibatasi ke outlet di area yang ditugaskan. Server mengambil cakupan dari penugasan role. Pada akun outlet bersama, pemilihan crew dan verifikasi PIN menghasilkan identitas tindakan yang dibatasi ke outlet. Catat akun sesi dan crew aktual pada audit. QR, ID, dan nomor tiket tetap memerlukan otorisasi server.
 - **Data** · PostgreSQL, migrasi berversi dan seed CONTOH, foreign key dan constraint. Simpan waktu sebagai `timestamptz`. Alokasikan nomor per jenis dan bulan Jakarta secara atomik dengan constraint unik. Gunakan pagination cursor dan indeks sesuai filter, antara lain outlet/status/waktu, tim/status/waktu, dan nomor transaksi Void. Uji target p95 daftar tiket <2 detik pada 100.000 tiket dengan cakupan role yang berbeda.
 - **Bukti** · Simpan file di penyimpanan privat dan metadata di PostgreSQL. Proses unggah melalui draft atau tiket dengan kuota, validasi ukuran dan tipe berdasarkan isi, dan otorisasi saat dibuka. Thumbnail mewarisi izin file. Kompres foto di perangkat dengan sisi panjang maksimal 1600 px dan tinjau keterbacaan nomor transaksi. Catat akses dan kebijakan retensi sesuai kebutuhan bisnis.
 - **Pekerjaan latar** · Gunakan worker dengan outbox transaksional PostgreSQL, retry, deduplikasi, dan log. MVP mencakup in-app dan SMTP. Web push dapat ditambahkan bersama PWA, WhatsApp melalui adapter Business API resmi di FASE 5. Notifikasi menampilkan ringkasan minimal dan tautan terautentikasi. Gunakan antrean yang sama untuk penutupan otomatis, SLA, PM, dan ekspor saat modul tersedia.
 - **Offline** · FASE 2 menyimpan draft dan bukti sementara di perangkat, terikat ke crew serta outlet. Setelah koneksi dan identitas aktif pulih, sinkronkan bukti lalu kirim dengan idempotency key yang tetap. Server menolak pemakaian ulang key dengan payload berbeda. Tampilkan status antrean dan retry saat aplikasi dibuka kembali.
-- **Deploy** · Usulan topologi adalah HTTPS, web/API, worker, PostgreSQL, dan penyimpanan privat. Lokasi dan ukuran komponen menunggu server, volume lampiran, serta RPO/RTO. Gunakan konfigurasi dari environment dan dokumentasikan `.env.example` pada saat implementasi. Backup database dan bukti setiap hari, lalu uji restore dan kecocokan metadata file.
+- **Deploy** · Usulan topologi adalah HTTPS, web/API, worker, PostgreSQL, dan penyimpanan privat. Gunakan target 2 vCPU dan RAM 8 GB untuk pengujian beban. Ukur penggunaan disk NVMe 100 GB dan bandwidth 8 TB berdasarkan volume penyimpanan dan transfer bukti. Penempatan PostgreSQL, file, dan backup menunggu keputusan hosting, retensi, serta RPO/RTO. Gunakan konfigurasi dari environment dan dokumentasikan `.env.example` pada saat implementasi. Backup database dan bukti setiap hari, lalu uji restore dan kecocokan metadata file.
 
 ## ERD konseptual
 
@@ -48,7 +56,9 @@ erDiagram
     TICKET ||--o{ TICKET_LINK : sumber
     TICKET ||--o{ TICKET_LINK : tujuan
     FORM_VERSION ||--o{ TICKET : dipakai
-    TICKET ||--o| POS_DETAIL : merinci
+    TICKET ||--o{ POS_REVISION : merekam
+    POS_REVISION ||--o{ POS_EVIDENCE : menunjuk
+    ATTACHMENT ||--o{ POS_EVIDENCE : dipakai
     TICKET ||--o{ WATCHER : diikuti
     TICKET ||--o{ COMMENT : memiliki
     TICKET ||--o{ ATTACHMENT : memiliki
@@ -61,14 +71,31 @@ erDiagram
 
 Diagram menunjukkan relasi konseptual. Aset dan tiket memakai outlet atau departemen yang sesuai. Tiket crew memakai akun sesi dan profil crew, sementara profil crew opsional untuk tiket office. Penugasan merekam team dan assignee. Assignment role menyimpan cakupan organisasi atau tim. Watcher tetap harus memiliki hak baca tiket. Approval merekam aturan dan urutan yang berlaku saat tiket diajukan.
 
-Entitas tiket menyimpan jenis, nomor, pelapor dan kontak, sumber, judul/deskripsi, subkategori, lokasi, aset opsional, dampak, urgensi, prioritas, tim, penanggung jawab, status, waktu kejadian serta siklus hidup. Solusi, akar masalah, biaya, dan vendor tersedia sesuai tahap. Event merekam perubahan status, pelaku, dan waktu. `TICKET_LINK` membedakan induk-anak, Problem–Inciden, dan relasi lain. `SLA_CLOCK` menyimpan target respons dan selesai, versi kebijakan, kalender, rentang pause, serta hasil. Lampiran memiliki slot bukti, identitas pengunggah, metadata file, dan referensi penyimpanan.
+Entitas tiket menyimpan jenis, nomor, pelapor dan kontak, sumber, judul/deskripsi, subkategori, lokasi, aset opsional, dampak, urgensi, prioritas, tim, penanggung jawab, status, waktu kejadian serta siklus hidup. Solusi, akar masalah, biaya, dan vendor tersedia sesuai tahap. Event merekam perubahan status, pelaku, dan waktu. `TICKET_LINK` membedakan induk-anak, Problem–Inciden, dan relasi lain. `SLA_CLOCK` menyimpan target respons dan selesai, versi kebijakan, kalender, rentang pause, serta hasil. Pada tiket POS, versi pengajuan menyimpan field yang dikirim dan referensi ke lampiran per slot. Lampiran menyimpan identitas pengunggah, metadata file, dan referensi penyimpanan.
 
 ## Workflow dan formulir POS
 
 - **Tiket** · Baru → Ditugaskan → Diproses → Selesai → Ditutup. Status menunggu, Dibatalkan, dan Dibuka Lagi mengikuti transisi dan hak yang eksplisit. Selesai memerlukan solusi. Penutupan otomatis setelah 3 hari tanpa konfirmasi dan reopen maksimal 7 hari setelah penutupan mengikuti keputusan kalender yang dicatat. Simpan peristiwa status dan assignment dalam transaksi yang sama dengan perubahan tiket.
 - **Routing dan SLA** · Route kategori + area. FASE 2 menambahkan round-robin atau beban terendah, reassign agent tidak aktif, indikator duplikat outlet/subkategori untuk tiket terbuka, dan propagasi perubahan induk ke anak dengan audit. Atur jam kerja/libur per tim, prioritas dampak × urgensi, pengingat P1 sampai diakui, eskalasi 50/75/100/150%, dan pause pada status menunggu sesuai kebijakan. Override prioritas oleh supervisor IT memerlukan alasan.
-- **Void Transaksi** · Isi outlet otomatis, wajibkan PIC, jenis transaksi, detail, serta tanggal dan jam kejadian. Picker memakai waktu Jakarta dengan default sekarang dan menolak masa depan. Pengganti transaksi mewajibkan nomor salah dan pengganti yang berbeda serta dua slot bukti. Batal transaksi dan Hapus menu tersimpan mewajibkan nomor void dan bukti pada slot void. Nomor harus berupa `SM` diikuti angka. Validasi tipe, kepemilikan, dan kelengkapan slot di server serta validasi form di klien. Peringatkan nomor void yang sudah dipakai di tiket yang belum dibatalkan. Peringatan duplikat untuk Void menjadi bagian form MVP. Approval dikonfigurasi per jenis Void, default mati.
+- **Void Transaksi** · Isi outlet otomatis, wajibkan PIC, jenis transaksi, detail, serta tanggal dan jam kejadian. Picker memakai waktu Jakarta dengan default sekarang dan menolak masa depan. Pengganti transaksi mewajibkan nomor salah dan pengganti yang berbeda serta dua slot bukti. Batal transaksi dan Hapus menu tersimpan mewajibkan nomor void dan bukti pada slot void. Nomor harus berupa `SM` diikuti angka. Validasi tipe, kepemilikan, dan kelengkapan slot di server serta validasi form di klien. Peringatkan nomor void yang sudah dipakai di tiket yang belum dibatalkan. Peringatan duplikat untuk Void menjadi bagian form MVP.
 - **Buka Menu** · Gunakan field umum yang sama, dengan pilihan Semua penjualan, Online, atau Offline dan detail menu. Untuk kedua form, tampilkan ringkasan yang bisa disalin sesuai format prompt. Tampilkan dua bukti berdampingan untuk transaksi pengganti pada layar lebar dan bertumpuk berlabel pada layar sempit.
+
+### Koreksi Void di FASE 1
+
+1. Pada pengajuan aktif dalam antreannya, SA dapat memilih **Kembalikan untuk Perbaikan** jika bukti atau nomor masih bisa diperbaiki, atau **Tolak** jika pengajuan versi itu tidak bisa diproses. Kedua tindakan memerlukan alasan yang tidak kosong. Portal outlet menampilkan alasan pada detail tiket dan mengirim pemberitahuan.
+2. Tiket berpindah ke **Perlu Perbaikan** atau **Ditolak SA**. Crew atau Supervisor Outlet yang berwenang pada outlet tiket dapat memperbaiki nomor transaksi, mengganti bukti pada slot terkait, dan memilih **Kirim Ulang**. SA hanya memproses pengajuan yang aktif.
+3. Server memvalidasi ulang format dan perbedaan nomor, kelengkapan serta izin lampiran, dan status tiket. Pengecekan duplikat mengabaikan tiket yang sedang diperbaiki. Kirim ulang membuat revisi baru pada nomor tiket yang sama dan mengembalikannya ke alur penanganan Void yang berlaku. Kirim ulang dari status lain ditolak.
+4. Audit menyimpan aktor, waktu, alasan, versi pengajuan, perubahan nomor, dan referensi bukti sebelum dan sesudah koreksi. Riwayat dan file tetap mengikuti izin tiket dan retensi. Transisi, revisi, audit, dan antrean notifikasi dicatat secara atomik, dengan pemeriksaan versi agar kirim ulang serentak tidak menciptakan revisi ganda.
+
+### Approval Void di FASE 1
+
+| Jenis transaksi Void | Jalur pengajuan |
+|---|---|
+| Offline · Takeaway atau Delivery | Masuk **Menunggu Approval** sampai Supervisor Area yang berwenang untuk outlet tersebut menyetujui. Jika revisi diajukan oleh Supervisor Area yang berwenang atas outlet itu, langsung masuk antrean SA tanpa approval tambahan. |
+| ShopeeFood | Langsung masuk antrean SA tanpa approval. |
+| Jenis transaksi lain | Kebijakan approval belum dikonfirmasi. |
+
+Server menerapkan jalur tersebut pada pengajuan awal dan setiap pengiriman ulang. Approval hanya berlaku untuk revisi yang disetujui. Jika outlet mengirim koreksi Offline, revisi kembali ke Supervisor Area. Pengecualian berlaku berdasarkan identitas dan penugasan area dari pengirim revisi aktif. Audit merekam keputusan approval atau alasan pengecualian. SA baru dapat memproses revisi yang sudah memenuhi aturan approval.
 
 ## Daftar endpoint API usulan
 
@@ -78,15 +105,17 @@ Semua path berawalan `/api/v1`. Daftar memakai pagination dan menerapkan cakupan
 |---|---|---|
 | 1 | `POST /auth/login`, `POST /auth/outlet/identify`, `POST /auth/logout`, `GET /me` | Login, identifikasi PIN crew, terminasi sesi, profil dan cakupan |
 | 1 | `GET /outlets`, `GET /departments`, `GET /categories`, `GET /subcategories/{id}/form` | Master terotorisasi dan definisi form, termasuk pilihan POS |
-| 1 | `POST /ticket-drafts`, `POST /ticket-drafts/{id}/attachments`, `DELETE /ticket-drafts/{id}/attachments/{fileId}` | Sesi unggah draf dan slot bukti sebelum submit |
+| 1 | `POST /ticket-drafts`, `POST /ticket-drafts/{id}/attachments`, `DELETE /ticket-drafts/{id}/attachments/{fileId}` | Sesi unggah draf dan slot bukti sebelum submit. Draf koreksi terikat ke tiket, outlet dan versi yang sedang diperbaiki. |
 | 1 | `GET /tickets`, `POST /tickets`, `GET /tickets/{id}`, `PATCH /tickets/{id}` | Daftar, buat, detail, dan pembaruan field yang diizinkan |
 | 1 | `POST /tickets/{id}/transitions`, `POST /tickets/{id}/assignments`, `POST /tickets/{id}/priority-overrides` | Ubah status, konfirmasi, reopen, assignment, dan override |
+| 1 | `POST /tickets/{id}/void/reviews`, `POST /tickets/{id}/void/resubmissions` | Catat keputusan SA beserta alasan wajib. Validasi nomor dan referensi bukti koreksi lalu ajukan ulang revisi pada tiket yang sama. |
+| 1 | `GET /approvals?type=void`, `POST /approvals/{id}/decisions` | Daftar approval Void untuk area yang ditugaskan dan keputusan Supervisor Area atas revisi aktif. |
 | 1 | `GET /tickets/{id}/activity`, `GET /tickets/{id}/comments`, `POST /tickets/{id}/comments`, `POST /tickets/{id}/attachments`, `GET /attachments/{id}/content` | Timeline, komentar, catatan internal, dan akses bukti privat |
 | 1 | `POST /tickets/duplicate-check`, `GET /notifications`, `PATCH /notifications/{id}` | Peringatan Void, diperluas ke duplikat umum di FASE 2, dan status baca notifikasi |
 | 1–3 | `GET /admin/{resource}`, `POST /admin/{resource}`, `PATCH /admin/{resource}/{id}`, `POST /admin/imports` | Konfigurasi master, user/role, kategori/form, SLA, kalender, template, dan impor CSV sesuai fase. Resource memakai daftar eksplisit. |
 | 2 | `GET /tickets/{id}/sla`, `POST /tickets/{id}/acknowledgements`, `POST /tickets/{id}/links`, `POST /push-subscriptions` | Status SLA, pengakuan P1, induk-anak, dan langganan push |
 | 2–4 | `GET /reports/overview`, `POST /report-exports`, `GET /report-exports/{id}` | Dashboard dasar dan ekspor laporan sesuai fase |
-| 3 | `GET /service-catalog`, `GET /approvals`, `POST /approvals/{id}/decisions`, `GET /assets`, `GET /assets/{id}`, `GET /qr/{token}` | Katalog, keputusan approval, aset, dan konteks QR |
+| 3 | `GET /service-catalog`, `GET /approvals`, `POST /approvals/{id}/decisions`, `GET /assets`, `GET /assets/{id}`, `GET /qr/{token}` | Katalog, perluasan approval untuk katalog dan biaya, aset, dan konteks QR |
 | 3 | `GET /maintenance-schedules`, `POST /maintenance-schedules`, `GET /vendors`, `GET /contracts` | PM, vendor, dan kontrak yang bisa dikelola via admin |
 | 4 | `GET /knowledge/articles`, `GET /knowledge/suggestions`, `POST /tickets/{id}/rating` | Pencarian KB, saran artikel, dan rating |
 | 5 | `POST /tickets/{id}/links`, `GET /changes/{id}/plan`, `PUT /changes/{id}/plan`, `POST /webhooks/monitoring/{source}` | Relasi Problem, rencana Change, dan ingest alert |
@@ -97,11 +126,11 @@ Antrean agent memakai `GET /tickets` pada MVP. Kontrak lanjutan untuk filter ter
 
 | Role | Cakupan tiket | Tindakan yang diizinkan |
 |---|---|---|
-| Crew/Kasir | Outlet sendiri | Buat, komentar publik, unggah foto, ikuti timeline |
-| Supervisor Outlet | Outlet sendiri | Lihat dan konfirmasi penyelesaian, beri rating, putuskan approval yang ditugaskan |
-| Supervisor Area | Outlet di area yang ditugaskan | Pantau, putuskan approval yang ditugaskan, eskalasi |
+| Crew/Kasir | Outlet sendiri | Buat, komentar publik, unggah foto, ikuti timeline, perbaiki dan kirim ulang Void yang dikembalikan atau ditolak SA |
+| Supervisor Outlet | Outlet yang ditugaskan dalam areanya | Masuk dengan email outlet, lihat dan konfirmasi penyelesaian, beri rating, putuskan approval yang ditugaskan sesuai fase, perbaiki dan kirim ulang Void yang dikembalikan atau ditolak SA |
+| Supervisor Area | Outlet di area yang ditugaskan | Masuk dengan email pribadi, pantau dan eskalasi, setujui Void Offline outlet dalam areanya, serta ajukan atau koreksi Void di area itu tanpa approval tambahan |
 | Karyawan Office | Tiket yang dilaporkannya | Buat insiden atau permintaan, komentar publik, unggah bukti, konfirmasi sebagai pelapor |
-| Agent IT · Ops & Maintenance, Developer, SA | Antrean tim yang ditugaskan | Triage, proses tiket, komentar, catatan internal, solusi |
+| Agent IT · Ops & Maintenance, Developer, SA | Antrean tim yang ditugaskan | Triage, proses tiket, komentar, catatan internal, solusi. SA dapat menolak atau mengembalikan Void di antreannya dengan alasan wajib. |
 | Supervisor IT | Seluruh tiket tim yang dikelola | Assign dan reassign, pantau eskalasi, override prioritas dengan alasan |
 | Manajemen | Semua tiket, baca saja | Dashboard, laporan, ekspor sesuai cakupan |
 | Super Admin | Semua | Konfigurasi sistem, master, role, kalender, impor, pengawasan audit |
@@ -118,13 +147,13 @@ Lampiran mengikuti izin tiket dan visibilitas komentar terkait. Catatan internal
 
 | Layar | Susunan dan aksi |
 |---|---|
-| Login | Identitas organisasi, form kredensial, pesan validasi. Untuk akun bersama, pilih crew dari outlet sesi, masukkan PIN, lanjut ke Beranda. |
+| Login | Identitas organisasi, form login email dan pesan validasi. Supervisor Outlet memakai email outlet dan Supervisor Area memakai email pribadi. Untuk alur crew pada akun bersama, pilih crew dari outlet sesi, masukkan PIN, lanjut ke Beranda. |
 | Beranda pelapor | App bar dengan identitas outlet/departemen, daftar tiket aktif dan status, akses KB. FAB **Buat Tiket** pada HP. Pindai QR membuka form dengan konteks outlet/aset setelah verifikasi. |
 | Buat tiket | Kategori berikon → Foto → satu kalimat keluhan → Kirim. Konteks pelapor dan outlet otomatis. Void dan Buka Menu menampilkan picker tanggal/jam, field dinamis, slot bukti berlabel, dan status unggah. Setelah submit tampil nomor tiket atau status antrean offline. |
-| Detail tiket | Nomor, prioritas/status berlabel, SLA bila tersedia, timeline, bukti, komentar, lalu tindakan sesuai role. Panel agent memisahkan catatan internal, assignment, solusi, ringkasan POS yang bisa disalin, dan pratinjau bukti. |
+| Detail tiket | Nomor, prioritas/status berlabel, SLA bila tersedia, timeline, bukti, komentar, lalu tindakan sesuai role. Panel SA menampilkan tindakan Tolak/Kembalikan dan input alasan wajib. Pada Void yang dikembalikan atau ditolak SA, outlet melihat alasan, edit nomor, penggantian per slot bukti, dan tombol Kirim Ulang. Panel agent juga menampilkan assignment, solusi, dan ringkasan POS yang bisa disalin. |
 | Antrean agent | Filter tim, area, kategori, status, prioritas. Tabel atau kanban, filter tersimpan, dan aksi massal sesuai fase. Pada layar besar, daftar dan detail berdampingan. |
 | Detail aset | Identitas aset, outlet, garansi, biaya, riwayat tiket dan PM, serta aksi lapor masalah dari QR. |
-| Approval | Permintaan menunggu, level dan alasan, nominal jika relevan, riwayat, serta aksi setujui/tolak dengan catatan. |
+| Approval | Pada FASE 1, Supervisor Area melihat revisi Void Offline yang menunggu keputusan di area tugasnya, termasuk nomor, bukti, dan riwayat. Pada FASE 3, layar juga menampilkan level permintaan dan nominal jika relevan. |
 | Dashboard | Filter periode, area, outlet, tim, kategori. Kartu KPI, tren, peringkat outlet/aset, dan ekspor sesuai izin. |
 | Knowledge Base | Pencarian, kategori, hasil dan artikel. Saran artikel dari judul tiket, dengan alur lapor tetap tersedia. |
 | Admin | Navigasi master, tabel, form edit, pratinjau penyesuaian kategori, hasil validasi impor dan audit konfigurasi. |
@@ -138,9 +167,10 @@ Pada compact <600 px gunakan navigasi bawah dan FAB. Medium 600–839 dan expand
 | Identitas crew tertukar pada perangkat bersama | Uji pemilihan crew, penggantian sesi, audit identitas, dan pembatasan draft antarcrew. |
 | Tiket, catatan internal, atau bukti POS bocor lintas outlet | Uji daftar, detail, mutasi dan unduhan dengan akun lintas outlet. Uji ekspor memakai cakupan yang sama. |
 | Bukti buram, unggah terputus, atau submit terulang | Uji bukti yang bisa dibaca pada HP sasaran dan koneksi lambat. Uji setiap slot, retry, dan idempotency. |
+| Keputusan SA atau koreksi Void menimpa revisi lain | Uji status dan versi saat tindakan serentak, akses tim SA dan outlet, serta keutuhan riwayat dan alasan. |
 | SLA atau laporan berubah karena kalender dan reopen | Versikan kebijakan, simpan event asli, dan uji libur, jeda, P1, dan reopen dengan contoh yang disepakati. |
 | Pemberitahuan ganda atau job terlambat | Outbox, deduplikasi, retry dengan batas, dan pemeriksaan keterlambatan antrean. |
-| Kapasitas disk dan waktu pemulihan belum diketahui | Ukur volume file, uji daftar tiket pada data sasaran, dan uji restore database beserta file setelah server dipilih. |
+| Disk 100 GB bisa terisi oleh bukti transaksi, database, dan backup bila ditempatkan bersama | Ukur volume file dan retensi, uji daftar tiket pada konfigurasi 2 vCPU dan RAM 8 GB, serta uji restore database beserta file. |
 | Sumber master OrinsCorp berada di luar repo | Verifikasi akses dan pemilik data sebelum mengunci integrasi dan model identitas. |
 
 Lihat [rencana fase](../PLANS.md), [pertanyaan terbuka](OPEN_QUESTIONS.md), dan [definisi KPI](METRICS.md). Lint, type check, test, dan build aplikasi mulai dapat dijalankan setelah FASE 1 menyediakan toolchain.
