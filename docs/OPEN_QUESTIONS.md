@@ -1,0 +1,17 @@
+# Keputusan terbuka
+
+| Kapan diperlukan | Pertanyaan | Rancangan sementara |
+|---|---|---|
+| Sebelum menetapkan deploy | Di mana aplikasi berjalan, dengan OS, vCPU, RAM, disk, domain, TLS, dan koneksi outlet seperti apa? Apakah PostgreSQL dan penyimpanan file terpisah? | Server target belum ditentukan. Spesifikasi dan kapasitas belum dijadikan keputusan desain. |
+| FASE 1 · identitas | Siapa penyedia identitas office dan IT? Apakah akun outlet dipakai bersama? Siapa yang boleh mengatur ulang PIN dan mengelola pergantian crew? | Usulkan sesi web dan pemilihan crew + PIN untuk outlet bersama. |
+| FASE 1 · sumber master | Apakah ada repo atau layanan OrinsCorp terpisah yang menjadi sumber login, outlet, departemen, atau aset? Siapa yang menyediakan daftar resmi dan pemetaan area? | Repo ini hanya memuat prompt. Gunakan sumber master yang disetujui. Jika perlu seed, labeli semua entri fiktif CONTOH. |
+| FASE 1 · akses dan routing | Siapa yang mengelola tiket belum ditugaskan, area lintas tim, dan pemindahan outlet/tim? Bolehkah agent melihat tiket lain untuk triage? | Cakupan agent dibatasi pada tim. Routing ditentukan oleh konfigurasi kategori dan area. |
+| FASE 1 · Void dan Buka Menu | Apakah approval diaktifkan untuk tiap jenis Void, siapa approver dan penggantinya, dan apa daftar jenis transaksi yang sah? | Approval Void mati per jenis sesuai prompt. Jalur eksekusi approval ikut FASE 3. Jenis transaksi dari prompt berlabel CONTOH. |
+| FASE 1 · bukti dan retensi | Berapa batas ukuran dan tipe foto, masa simpan bukti POS dan tiket, serta siapa yang boleh menangani permintaan terkait data pribadi? | Bukti privat dan bukti transaksi wajib tetap terbaca setelah kompresi. Batas dan retensi menunggu kebijakan internal. |
+| FASE 1 · komunikasi | SMTP dan alamat pengirim mana yang dipakai? Kapan pelapor dan supervisor menerima pengingat konfirmasi? | In-app dan SMTP melalui antrean, tanpa detail sensitif di notifikasi. |
+| FASE 2 · SLA | Apa target final tiap prioritas, matriks dampak × urgensi, kalender dan libur per tim, kebijakan P1 di luar jam kerja, pause vendor, dan SLA setelah reopen? Apakah 3/7 hari dihitung kalender atau kerja? | Target dan kalender di prompt berlabel CONTOH. Aturan waktu reopen dan tutup otomatis menunggu penetapan bisnis. |
+| FASE 2 · perangkat | Apa perangkat bersama yang digunakan crew, browser minimum, kebijakan draft saat logout, dan batas waktu penyimpanan draft offline? | Draft terikat ke identitas crew dan perlu otorisasi aktif sebelum sinkronisasi. |
+| Sebelum rilis | Berapa target kehilangan data dan waktu pemulihan (RPO/RTO), estimasi jumlah lampiran, serta jam pemeliharaan? | Backup harian dan uji restore diusulkan. Target dan kapasitas ditetapkan setelah server dan volume file diketahui. |
+| FASE 3 · approval dan aset | Siapa approver Area/Outlet dan penggantinya, bagaimana urutan dan batas biaya, serta siapa pemilik data aset, vendor dan kontrak? | Approver, batas nominal, dan master aset yang belum tersedia akan dapat dikonfigurasi. |
+| FASE 4 · KPI | Setujukah manajemen dengan periode, denominasi, dan perlakuan terhadap tiket reopen dalam [definisi usulan KPI](METRICS.md)? | Definisi tetap berstatus usulan sampai ditinjau. |
+| FASE 5 · integrasi | Siapa pemilik akun WhatsApp Business API dan sumber alert MikroTik/Omada? Event apa yang boleh membuat tiket? | Adapter dan webhook baru diaktifkan saat sumber dan aturan disetujui. |
