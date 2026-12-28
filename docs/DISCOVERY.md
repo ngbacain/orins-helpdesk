@@ -58,7 +58,8 @@ erDiagram
     COMPANY ||--o{ DEPARTMENT : memiliki
     ACCOUNT ||--o{ ROLE_ASSIGNMENT : menerima
     ACCOUNT ||--o{ SESSION : membuka
-    OUTLET ||--o{ OUTLET_IDENTITY : mendaftarkan
+    OUTLET_IDENTITY ||--o{ OUTLET_ROLE_ASSIGNMENT : menerima
+    OUTLET ||--o{ OUTLET_ROLE_ASSIGNMENT : mencakup
     OUTLET ||--o{ ASSET : menggunakan
     DEPARTMENT ||--o{ ASSET : menggunakan
     ASSET ||--o{ MAINTENANCE_SCHEDULE : memiliki
@@ -95,7 +96,8 @@ erDiagram
     TICKET ||--o{ APPROVAL_STEP : memerlukan
     POS_REVISION o|--o{ APPROVAL_STEP : dirujuk
     APPROVAL_STEP ||--o{ APPROVAL_ASSIGNMENT : menugaskan
-    ACCOUNT ||--o{ APPROVAL_ASSIGNMENT : menerima
+    ACCOUNT o|--o{ APPROVAL_ASSIGNMENT : approver_akun
+    OUTLET_ROLE_ASSIGNMENT o|--o{ APPROVAL_ASSIGNMENT : approver_outlet
     TICKET ||--o{ ACTIVITY_EVENT : merekam
     ACTIVITY_EVENT ||--o{ NOTIFICATION_OUTBOX : menjadwalkan
     NOTIFICATION_OUTBOX ||--o{ NOTIFICATION : menerbitkan
@@ -107,7 +109,11 @@ erDiagram
 
 Diagram menunjukkan relasi konseptual. Aset dan tiket memakai outlet atau departemen yang sesuai. Tiket outlet yang diajukan melalui sesi email outlet mencatat akun sesi dan identitas personal yang terverifikasi. Penugasan merekam tim dan assignee. Assignment role menyimpan cakupan organisasi atau tim. Watcher tetap harus memiliki hak baca tiket. Approval merekam aturan dan urutan yang berlaku saat tiket diajukan.
 
-`OUTLET_IDENTITY` mewakili identitas personal outlet, termasuk crew dan SO, dengan kredensial PIN dan penugasan terpisah dari akun login outlet. `TEAM_MEMBERSHIP` menyimpan keanggotaan aktif yang dipakai saat assignment. `CALENDAR_HOLIDAY` menyimpan pengecualian tanggal pada kalender tim. `TICKET_DRAFT` menyimpan draft online, pemilik, cakupan, kedaluwarsa, serta target dan versi untuk revisi. Lampiran draft belum terikat tiket sampai submit berhasil. `APPROVAL_ASSIGNMENT` menyimpan penugasan approver utama dan perpindahan yang diaudit. `NOTIFICATION_OUTBOX` menyimpan jadwal, penerima, kanal, dan hasil percobaan kerja. `IDEMPOTENCY_RECORD` menyimpan cakupan aktor, key, sidik payload, dan hasil mutasi.
+`OUTLET_IDENTITY` menyimpan satu identitas personal dan kredensial PIN yang terpisah dari akun login outlet. `OUTLET_ROLE_ASSIGNMENT` menyimpan penugasan aktif dengan `outlet_identity_id`, `outlet_id`, kode role (Crew atau SO), dan masa berlaku. Satu SO dapat memiliki beberapa outlet melalui satu penugasan per outlet, tanpa menggandakan identitas atau PIN. Server mencocokkan penugasan aktif dengan outlet sesi dan outlet tiket.
+
+`APPROVAL_ASSIGNMENT` menyimpan approver utama, pengganti, dan riwayat perpindahan. Setiap penugasan menunjuk tepat satu dari `account_id` untuk approver berbasis akun seperti SA, atau `outlet_role_assignment_id` untuk approver SO di FASE 3. Untuk keputusan SO, server memeriksa bahwa referensi itu masih aktif, ber-role SO, dan cocok dengan outlet tiket. Verifikasi identitas dan PIN SO tetap wajib untuk keputusan tersebut.
+
+`TEAM_MEMBERSHIP` menyimpan keanggotaan aktif yang dipakai saat assignment. `CALENDAR_HOLIDAY` menyimpan pengecualian tanggal pada kalender tim. `TICKET_DRAFT` menyimpan draft online, pemilik, cakupan, kedaluwarsa, serta target dan versi untuk revisi. Lampiran draft belum terikat tiket sampai submit berhasil. `NOTIFICATION_OUTBOX` menyimpan jadwal, penerima, kanal, dan hasil percobaan kerja. `IDEMPOTENCY_RECORD` menyimpan cakupan aktor, key, sidik payload, dan hasil mutasi.
 
 Entitas tiket menyimpan jenis, nomor, pelapor dan kontak, sumber, judul/deskripsi, subkategori, lokasi, aset opsional, dampak, urgensi, prioritas, tim, penanggung jawab, status, waktu kejadian serta siklus hidup. Solusi, akar masalah, biaya, dan vendor tersedia sesuai tahap. Event merekam perubahan status, pelaku, dan waktu. `TICKET_LINK` membedakan induk-anak, Problem–Inciden, dan relasi lain. `SLA_CLOCK` menyimpan target respons dan selesai, versi kebijakan, kalender, rentang pause, serta hasil. Pada tiket POS, versi pengajuan menyimpan field yang dikirim dan referensi ke lampiran per slot. Lampiran menyimpan identitas pengunggah, metadata file, dan referensi penyimpanan.
 
@@ -142,8 +148,9 @@ Mulai FASE 1, worker menjadwalkan pengingat untuk setiap revisi aktif di **Menun
 | Pengingat | 30 menit sejak masuk Menunggu Approval. Beri tahu SA yang ditugaskan. |
 | Eskalasi | 60 menit. Beri tahu SA yang ditugaskan dan penerima eskalasi area, misalnya koordinator operasional yang ditetapkan admin. |
 | Pengalihan | 120 menit. Alihkan tugas ke SA pengganti aktif jika dinyatakan memenuhi syarat untuk area tersebut. Jika tidak ada, beri tahu penerima eskalasi dan pertahankan status Menunggu Approval. |
+| Eskalasi lanjutan | Jika SA pengganti belum memutuskan 120 menit sejak menerima penugasan, ingatkan pengganti dan beri tahu penerima eskalasi area setiap 120 menit selagi status Menunggu Approval. Jika pada pengalihan belum ada pengganti, ulangi pemberitahuan ke penerima eskalasi area setiap 120 menit sejak percobaan pengalihan. Interval dan penerima dapat dikonfigurasi. |
 
-Durasi contoh memakai waktu berlalu. Kalender dan ambang final menunggu persetujuan. Pengingat, eskalasi, dan pengalihan tidak menyetujui tiket secara otomatis. Worker mengecek status, versi, dan penugasan sebelum mengirim atau mengalihkan. Gunakan kunci deduplikasi per revisi, tahap, penerima, dan kanal untuk retry. Hentikan pekerjaan tertunda setelah keputusan, pembatalan, atau pergantian revisi. Ukur waktu tunggu approval secara terpisah dari SLA IT.
+Durasi contoh memakai waktu berlalu. Kalender dan ambang final menunggu persetujuan. Pengingat, eskalasi, dan pengalihan tidak menyetujui tiket secara otomatis. Worker mengecek status, versi, dan penugasan sebelum mengirim atau mengalihkan. Gunakan kunci deduplikasi per revisi, tahap, periode pengingat, penerima, dan kanal untuk retry. Hentikan pekerjaan tertunda setelah keputusan, pembatalan, atau pergantian revisi. Ukur waktu tunggu approval secara terpisah dari SLA IT.
 
 ### Tabel transisi status
 
@@ -171,11 +178,14 @@ Tabel berikut menjadi acuan workflow usulan. **Status penanganan aktif** untuk t
 | Perlu Perbaikan | Kirim Ulang | Baru | Pengaju berwenang dalam cakupan tiket | Form, nomor dan bukti divalidasi ulang. Idempotency key. Revisi baru diteruskan langsung ke IT. | Tidak |
 | Diproses | Selesaikan | Selesai | Agent IT berwenang | Solusi wajib diisi. | Tidak, solusi wajib |
 | Selesai | Konfirmasi selesai | Ditutup | SO terverifikasi untuk tiket outlet, atau pelapor terverifikasi untuk tiket office | Tiket masih Selesai. Aksi SO wajib identitas dan PIN. | Tidak |
-| Selesai | Tutup otomatis | Ditutup | Worker | Setelah 3 hari tanpa konfirmasi, sesuai aturan kalender yang disetujui. | Tidak |
+| Selesai | Laporkan masalah belum beres | Diproses | SO terverifikasi untuk outlet tiket, atau pelapor terverifikasi untuk tiket office | Tiket masih Selesai. Aksi SO wajib identitas dan PIN. Beri tahu IT, lanjutkan siklus SLA penyelesaian yang sama, dan batalkan jadwal tutup otomatis untuk penyelesaian ini. | Ya |
+| Selesai | Tutup otomatis | Ditutup | Worker | Setelah 3 hari tanpa konfirmasi, sesuai aturan kalender yang disetujui. Worker memeriksa status dan versi penyelesaian yang dijadwalkan. | Tidak |
 | Ditutup | Buka lagi | Dibuka Lagi | Pengaju asli yang masih berwenang atau SO terverifikasi untuk outletnya | Maksimal 7 hari dari penutupan sesuai aturan kalender yang disetujui. | Ya |
 | Ditutup | Beri rating | Ditutup | SO terverifikasi untuk tiket outlet, atau pelapor terverifikasi untuk tiket office · FASE 4 | Satu rating sah per tiket. Aksi SO wajib identitas dan PIN. | Tidak |
 
 **Approval Ditolak**, **Ditolak IT**, dan **Dibatalkan** mengakhiri pengajuan. **Ditutup** hanya dapat dibuka lagi sesuai tabel. Server menolak aksi status yang tidak tercantum. Kirim ulang mempertahankan nomor tiket, menerbitkan revisi baru, dan menjalankan kembali aturan approval berdasarkan pengirim revisi. Simpan aktor, waktu, alasan, versi, dan referensi bukti sebelum/sesudah pada audit. Mutasi status, revisi, audit, dan outbox dilakukan atomik dengan pemeriksaan versi. Tampilkan alasan di timeline dan kirim pemberitahuan tanpa detail sensitif.
+
+Jika solusi dilaporkan belum beres saat tiket masih Selesai, server membatalkan jadwal tutup otomatis dalam transaksi perubahan status. Worker lama tidak dapat menutup tiket yang sudah kembali Diproses atau sudah memiliki penyelesaian baru. Saat IT menyelesaikan tiket lagi, jadwalkan tutup otomatis baru dari waktu penyelesaian tersebut. [Aturan penghitungan SLA](METRICS.md) membedakan jalur ini dari Ditutup → Dibuka Lagi.
 
 ## Daftar endpoint API usulan
 
@@ -208,9 +218,9 @@ Antrean agent memakai `GET /tickets` pada MVP. Kontrak lanjutan untuk filter ter
 |---|---|---|
 | Akun email outlet | Konteks outlet sesi untuk memilih identitas | Login memberi konteks outlet. Hak tindakan mengikuti identitas personal yang diverifikasi. |
 | Crew/Kasir | Outlet sendiri setelah identifikasi crew | Buat, komentar publik, unggah foto, ikuti timeline, perbaiki dan kirim ulang pengajuan POS yang dikembalikan IT |
-| Supervisor Outlet (SO) | Outlet yang ditugaskan | Masuk dengan email outlet. Verifikasi identitas dan PIN SO untuk konfirmasi selesai, rating, atau keputusan approval SO yang ditugaskan sesuai fase. Aksi lain atas nama SO mengikuti verifikasi dan cakupan pada tabel transisi. |
+| Supervisor Outlet (SO) | Satu atau lebih outlet dengan penugasan aktif per outlet | Masuk dengan email outlet. Verifikasi identitas dan PIN SO untuk konfirmasi selesai, laporan belum beres, rating, atau keputusan approval SO yang ditugaskan sesuai fase. Aksi berlaku dalam cakupan outlet sesi dan tiket. |
 | Supervisor Area (SA) | Outlet di area yang ditugaskan | Masuk dengan email pribadi, pantau dan eskalasi, putuskan approval POS saat ditugaskan sebagai SA utama atau pengganti aktif, ajukan atau perbaiki pengajuan dalam areanya tanpa approval tambahan |
-| Karyawan Office | Tiket yang dilaporkannya | Buat insiden atau permintaan, komentar publik, unggah bukti, konfirmasi sebagai pelapor |
+| Karyawan Office | Tiket yang dilaporkannya | Buat insiden atau permintaan, komentar publik, unggah bukti, konfirmasi selesai atau laporkan masalah belum beres sebagai pelapor |
 | Agent IT · Ops & Maintenance, Developer | Antrean tim yang ditugaskan | Triage, proses tiket, komentar, catatan internal, solusi, serta kembalikan atau tolak final pengajuan POS di antreannya dengan alasan wajib |
 | Supervisor IT | Seluruh tiket tim yang dikelola | Assign dan reassign, pantau eskalasi, override prioritas dengan alasan |
 | Manajemen | Semua tiket, baca saja | Dashboard, laporan, ekspor sesuai cakupan |
@@ -231,7 +241,7 @@ Lampiran mengikuti izin tiket dan visibilitas komentar terkait. Catatan internal
 | Login | Form login email dan pesan validasi. Setelah login email outlet, pilih crew dari outlet sesi, masukkan PIN crew, lanjut ke Beranda. Aksi SO memunculkan pilihan identitas SO dan PIN khusus tindakan. SA login dengan email pribadi. |
 | Beranda pelapor | App bar dengan identitas outlet/departemen, daftar tiket aktif dan status, akses KB. FAB **Buat Tiket** pada HP. Pindai QR membuka form dengan konteks outlet/aset setelah verifikasi. |
 | Buat tiket | Kategori berikon → Foto → satu kalimat keluhan → Kirim. Konteks pelapor dan outlet otomatis. Form POS menampilkan picker tanggal/jam. Buka dan Tutup Menu memakai field yang sama. Pada Void, tampilkan slot bukti sesuai jenis dan alasan khusus untuk GoFood/GrabFood. Setelah submit tampil nomor tiket, status approval bila perlu, atau status antrean offline. |
-| Detail tiket | Nomor, status, SLA bila tersedia, timeline, bukti, komentar, dan tindakan sesuai hak. Agent IT melihat Kembalikan dan Tolak pada status penanganan aktif. Outlet melihat alasan dan tombol Kirim Ulang hanya pada Perlu Perbaikan. Saat konfirmasi selesai atau rating, tampilkan ringkasan tindakan dan dialog identitas serta PIN SO. |
+| Detail tiket | Nomor, status, SLA bila tersedia, timeline, bukti, komentar, dan tindakan sesuai hak. Agent IT melihat Kembalikan dan Tolak pada status penanganan aktif. Outlet melihat alasan dan tombol Kirim Ulang hanya pada Perlu Perbaikan. Saat Selesai, tampilkan Konfirmasi selesai dan Masalah belum beres untuk pelaku yang berwenang. Minta alasan untuk Masalah belum beres. Aksi SO menampilkan dialog identitas dan PIN. |
 | Antrean agent | Filter tim, area, kategori, status, prioritas. Tabel atau kanban, filter tersimpan, dan aksi massal sesuai fase. Pada layar besar, daftar dan detail berdampingan. |
 | Detail aset | Identitas aset, outlet, garansi, biaya, riwayat tiket dan PM, serta aksi lapor masalah dari QR. |
 | Approval | Pada FASE 1, SA melihat pengajuan POS yang menunggu keputusan, bukti, revisi, waktu tunggu, dan penugasan utama/pengganti. SA yang ditugaskan dapat menyetujui atau menolak dengan alasan wajib. Pada FASE 3, tampilkan level dan nominal jika relevan, serta dialog verifikasi SO saat SO mengambil keputusan yang ditugaskan. |
