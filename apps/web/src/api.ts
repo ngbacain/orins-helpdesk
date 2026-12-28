@@ -16,7 +16,7 @@ export interface Ticket {
   version: number; revision: number; created_at: string; solution: string | null;
 }
 export interface Evidence { id: string; slot: Slot; filename: string; purged_at?: string | null; supplemental?: boolean }
-export type TicketDetail = Ticket & { form: Record<string, unknown>; attachments: Evidence[] };
+export type TicketDetail = Ticket & { outlet_name: string | null; form: Record<string, unknown>; attachments: Evidence[] };
 export interface Approval { id: string; ticket_id: string; number: string; assigned_to: string | null; outlet_name: string; title: string; version: number; created_at: string }
 
 class ApiError extends Error {

@@ -100,6 +100,9 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
     const actor = await currentActor(db, request);
     const { id } = idParams.parse(request.params);
     const ticket = await getTicket(db, actor, id);
+    const outlet = ticket.outlet_id
+      ? await one<{ name: string }>(db, sql`SELECT name FROM outlets WHERE id=${ticket.outlet_id}`)
+      : undefined;
     const form = await one<{ form: unknown }>(db, sql`SELECT form FROM ticket_revisions WHERE ticket_id=${id}::uuid AND revision=${ticket.revision}`);
     const attachments = await rows(db, sql`SELECT a.id,a.slot,a.filename,a.file_type,a.purged_at,
       NOT EXISTS (SELECT 1 FROM revision_evidence re WHERE re.attachment_id=a.id) AS supplemental
@@ -107,7 +110,7 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
         EXISTS (SELECT 1 FROM revision_evidence re WHERE re.attachment_id=a.id AND re.revision=${ticket.revision})
         OR NOT EXISTS (SELECT 1 FROM revision_evidence re WHERE re.attachment_id=a.id))
       ORDER BY a.slot,a.created_at`);
-    return { ...ticket, form: form?.form, attachments };
+    return { ...ticket, outlet_name: outlet?.name ?? null, form: form?.form, attachments };
   });
 
   app.get('/tickets/:id/activity', async request => {

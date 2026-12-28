@@ -54,6 +54,7 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await crew.getByRole('button', { name: 'Kirim tiket', exact: true }).click();
     await expect(crew.getByRole('heading', { name: 'CONTOH Void E2E' })).toBeVisible();
     await expect(crew.getByText('P2 · Menunggu Approval', { exact: true })).toBeVisible();
+    await expect(crew.getByText(/Nama Outlet: CONTOH Outlet A/)).toBeVisible();
     await expect(crew.getByRole('img', { name: 'Bukti tiket' })).toBeVisible();
 
     const sa = await saContext.newPage();

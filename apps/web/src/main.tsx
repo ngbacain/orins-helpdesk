@@ -283,7 +283,7 @@ function TicketView({ id, viewer, warning, onDone }: { id: string; viewer: Viewe
     isVoid ? 'Format Void' : 'Format Menu',
     isVoid ? `Jenis void: ${voidKindLabels[f.voidKind as keyof typeof voidKindLabels] ?? ''}`
       : `Jenis pengajuan: ${ticket.kind === 'menu_open' ? 'Buka Menu' : 'Tutup Menu'}`,
-    `Outlet: ${ticket.outlet_id ?? ''}`, `PIC: ${String(f.pic ?? '')}`,
+    `Nama Outlet: ${ticket.outlet_name ?? ''}`, `Nama PIC: ${String(f.pic ?? '')}`,
     `Waktu kejadian: ${f.happenedAt ? jakarta.format(new Date(String(f.happenedAt))) : ''} WIB`,
     `Jenis transaksi: ${isVoid ? channelLabels[f.channel as keyof typeof channelLabels] ?? '' : menuScopeLabels[f.menuScope as keyof typeof menuScopeLabels] ?? ''}`,
     ...(f.exception ? [`Kondisi khusus: ${exceptionLabels[f.exception as keyof typeof exceptionLabels]} ${String(f.exceptionDetail ?? '')}`] : []),

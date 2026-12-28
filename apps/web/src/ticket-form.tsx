@@ -33,7 +33,7 @@ export function TicketForm({ viewer, edit, onDone }: {
   const operation = useRef<{ key: string; body: unknown } | null>(null);
   const saving = useRef(false);
   useEffect(() => {
-    void Promise.all([api<Category[]>('/categories'), viewer.role === 'sa' ? api<{ id: string; name: string }[]>('/outlets') : []])
+    void Promise.all([api<Category[]>('/categories'), ['sa', 'outlet'].includes(viewer.role) ? api<{ id: string; name: string }[]>('/outlets') : []])
       .then(([options, scope]) => {
         setCategories(options); setOutlets(scope);
         if (!edit) setCategory(options[0]?.id ?? '');
@@ -120,6 +120,9 @@ export function TicketForm({ viewer, edit, onDone }: {
         {!edit && viewer.role === 'sa' && <label>Outlet<select name="outletId" required>
           {outlets.map(outlet => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}
         </select></label>}
+        {(edit?.outlet_name || viewer.role === 'outlet') && <label>Nama outlet
+          <input value={edit?.outlet_name ?? outlets.find(outlet => outlet.id === viewer.outlet_id)?.name ?? ''} readOnly />
+        </label>}
         {slots.map(slot => <label key={slot}>{fileLabels[slot]}
           <input name={slot} type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
             required={Boolean((slot !== 'photo' || category?.photo_required) && !existing(slot).length)} />
