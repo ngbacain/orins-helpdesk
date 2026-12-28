@@ -23,7 +23,7 @@
 
 ## Usulan perubahan prompt proyek untuk persetujuan
 
-File prompt proyek belum diubah. Usulan berikut menyelaraskan prompt dengan revisi FASE 0 setelah mendapat persetujuan.
+Usulan berikut telah disetujui dan diterapkan pada prompt proyek. Pertanyaan bisnis pada tabel sebelumnya tetap terbuka.
 
 | Bagian prompt | Usulan |
 |---|---|

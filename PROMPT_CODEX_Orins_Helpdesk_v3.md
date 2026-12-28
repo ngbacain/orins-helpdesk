@@ -47,7 +47,7 @@ SA adalah Supervisor Area. SO adalah Supervisor Outlet.
 
 Hak akses ditegakkan di server pada setiap query dan file, bukan hanya disembunyikan di UI.
 
-Ikuti sistem login yang ada. SO memakai email outlet dan SA memakai email pribadi, dengan cakupan sesuai penugasan. Untuk akun outlet bersama, sediakan pilih nama + PIN agar pelapor tetap teridentifikasi.
+Ikuti sistem login yang ada. Login email outlet memberi konteks outlet. Crew memilih identitas dan memakai PIN sendiri. Untuk konfirmasi selesai, laporan masalah belum beres, rating, dan keputusan approval SO sesuai fase, server wajib memverifikasi identitas SO, PIN pribadi, dan penugasan aktif pada outlet tiket. SA memakai email pribadi dengan cakupan sesuai penugasan. Penggunaan kredensial email yang sama oleh SO dan crew masih perlu dikonfirmasi.
 
 ## 5. Jenis tiket
 - **Insiden**: sesuatu rusak atau terganggu.
@@ -90,7 +90,7 @@ Validasi (klien dan server):
 - Tidak bisa dikirim sebelum semua bukti wajib terunggah.
 - Tiap bukti disimpan di slot terpisah (void / pengganti).
 - No transaksi diawali `SM` diikuti angka. No salah dan no benar tidak boleh sama.
-- Peringatkan jika no transaksi void sudah pernah diajukan di tiket lain yang belum dibatalkan.
+- Bandingkan nomor void/salah dan nomor benar dengan kedua kolom nomor di semua tiket Void lain yang belum Dibatalkan, termasuk Perlu Perbaikan. Kecualikan tiket yang sedang direvisi. Tampilkan peringatan tanpa membuka detail tiket di luar cakupan pengguna.
 
 ### Buka Menu dan Tutup Menu
 Keduanya memakai field umum dan pilihan jenis transaksi yang sama: Semua penjualan (online dan offline), Online, Offline. Detail wajib menyebut menu yang diminta dibuka atau ditutup.
@@ -131,6 +131,7 @@ Detail masalah:
 
 - Jika pengaju adalah SA untuk outlet di areanya, teruskan langsung ke IT. Server memeriksa peran dan penugasan area.
 - Saat **Menunggu Approval**, SA dapat menyetujui atau menolak dengan alasan wajib untuk penolakan. Status **Approval Ditolak** mengakhiri pengajuan tersebut.
+- Mulai FASE 1, jadwalkan pengingat, eskalasi, dan pengalihan ke SA pengganti yang berwenang, termasuk eskalasi berulang ketika belum ada keputusan. Durasi, penerima, dan penugasan dapat dikonfigurasi. Waktu habis tidak menghasilkan approval otomatis. Eskalasi SLA IT masuk FASE 2.
 - IT dapat memilih **Kembalikan** untuk memindahkan tiket ke **Perlu Perbaikan**, atau **Tolak** untuk memindahkannya ke **Ditolak IT** (final). Kedua tindakan membutuhkan alasan. Outlet melihat alasan dan hanya dapat mengirim ulang dari **Perlu Perbaikan**.
 - Kirim ulang memakai nomor tiket yang sama dan menyimpan revisi. Outlet dapat memperbaiki bukti atau nomor pada Void, atau cakupan dan detail menu pada Buka/Tutup Menu. Validasi ulang dan terapkan aturan approval pada revisi baru. Simpan alasan, keputusan, aktor, dan waktu di audit.
 
@@ -153,8 +154,9 @@ Prioritas dihitung dari Dampak x Urgensi.
 Baru > Ditugaskan > Diproses > (Menunggu ...) > Selesai > Ditutup. Tambahan: Dibatalkan, Dibuka Lagi. Transaksi POS memakai Menunggu Approval, Approval Ditolak, Perlu Perbaikan, dan Ditolak IT sesuai bagian 7A.
 - Transisi yang tidak valid ditolak server.
 - Selesai wajib mengisi solusi. Pelapor konfirmasi; jika diam 3 hari, tutup otomatis.
+- Ikuti tabel transisi di `docs/DISCOVERY.md` untuk izin dan pembatalan. Sebelum tiket ditutup, SO terverifikasi atau pelapor office dapat melaporkan masalah belum beres dengan alasan wajib sehingga Selesai kembali ke Diproses, jadwal tutup otomatis dibatalkan, dan siklus penyelesaian yang sama dilanjutkan.
 - Buka lagi maksimal 7 hari setelah ditutup.
-- Deteksi duplikat: peringatkan jika ada tiket terbuka dengan outlet dan subkategori yang sama (untuk void, cocokkan no transaksi).
+- Deteksi duplikat umum di FASE 2 memperingatkan tiket terbuka dengan outlet dan subkategori yang sama. Peringatan nomor Void di FASE 1 mengikuti bagian 7A.
 - Gangguan massal (misal QRIS down di banyak outlet): satu tiket induk, tiket anak ikut ter-update.
 - Aturan otomatis: routing per kategori + area, pembagian round-robin atau beban paling ringan, reassign jika assignee tidak aktif.
 - Approval berjenjang untuk permintaan dan biaya, berdasarkan batas nominal yang dikonfigurasi.
@@ -176,7 +178,7 @@ Baru > Ditugaskan > Diproses > (Menunggu ...) > Selesai > Ditutup. Tambahan: Dib
 In-app, web push, dan email (SMTP dapat dikonfigurasi). WhatsApp lewat adapter ke WhatsApp Business API resmi, bisa dinyalakan belakangan. Antrekan pengiriman dengan retry dan log. Jangan kirim isi sensitif di notifikasi.
 
 ## 12. Dashboard dan KPI
-Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu respons dan penyelesaian, umur backlog, reopen rate, rating kepuasan, 10 outlet dan 10 aset paling bermasalah, biaya perbaikan per outlet, jumlah void per outlet dan per jenis void, hasil akhir transaksi POS, serta jumlah pengembalian oleh IT. Filter tanggal, area, outlet, tim, kategori. Export CSV/XLSX dan PDF. Definisikan rumus tiap KPI di `docs/METRICS.md`.
+Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu respons dan penyelesaian, umur backlog, reopen rate, rating kepuasan, 10 outlet dan 10 aset paling bermasalah, biaya perbaikan per outlet, jumlah void per outlet dan per jenis void, hasil akhir transaksi POS, serta jumlah pengembalian oleh IT. Ukur umur Menunggu Approval dan waktu keputusan approval terpisah dari SLA IT. Filter tanggal, area, outlet, tim, kategori. Export CSV/XLSX dan PDF. Definisikan rumus tiap KPI di `docs/METRICS.md`.
 
 ## 13. UI/UX: Material Design 3 (https://m3.material.io)
 **Catatan teknis penting:** `@material/web` berstatus maintenance mode dan Material 3 Expressive belum diimplementasikan resmi untuk web. Jadi jangan bergantung pada library itu. Ikuti spesifikasi M3, terapkan sebagai design token (CSS custom properties) pada komponen sendiri di atas primitive yang aksesibel. Jika repo sudah punya library UI, pakai itu dan pasang token M3.
@@ -195,7 +197,8 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 **Layar wajib:** Login, Beranda pelapor, Buat tiket, Detail tiket (timeline), Antrean agent (table dan kanban), Detail aset, Approval, Dashboard, Knowledge base, Admin.
 
 ## 14. Non-fungsional
-- PWA untuk HP Android kelas bawah dan koneksi lambat. Draft (termasuk foto bukti) tersimpan offline dan terkirim otomatis tanpa duplikat (idempotency key).
+- Submit tiket dan kirim ulang wajib idempotent sejak FASE 1. FASE 2 menambahkan PWA untuk HP Android kelas bawah dan koneksi lambat dengan draft dan foto offline yang disinkronkan memakai key yang sama.
+- Gunakan antarmuka penyimpanan bukti yang bisa diganti. Disk lokal tersedia untuk development dan adapter kompatibel S3 dapat digunakan ketika penyedia telah dipilih.
 - Kompres foto di perangkat (maks. sisi panjang 1600 px). Nomor transaksi pada bukti harus tetap terbaca.
 - Daftar tiket tampil < 2 detik (p95) pada data 100.000 tiket; pagination dan index di server.
 - PostgreSQL: migration berversi, foreign key dan constraint, waktu disimpan sebagai `timestamptz`, file disimpan di luar database (database hanya metadata).
@@ -206,7 +209,7 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 - API terdokumentasi (OpenAPI) dan webhook, supaya nanti bisa menerima alert dari MikroTik/Omada untuk membuat tiket otomatis.
 
 ## 15. Fase
-1. **MVP**: auth, role, master outlet, kategori, buat/kelola tiket, form Void, Buka Menu, dan Tutup Menu, approval SA untuk transaksi POS yang diwajibkan, routing IT yang dapat diatur admin, pengembalian/kirim ulang dan penolakan final, lampiran, komentar, assignment, notifikasi in-app dan email.
+1. **MVP**: auth dan verifikasi SO, role, master outlet, kategori, buat/kelola tiket, form Void, Buka Menu, dan Tutup Menu, approval SA dengan pengingat, eskalasi dan pengganti, routing IT yang dapat diatur admin, idempotency submit/kirim ulang dan penolakan final, lampiran privat, komentar, assignment, notifikasi in-app dan email.
 2. **SLA**: kalender, eskalasi, automation, duplikat, tiket induk-anak, dashboard dasar, PWA offline.
 3. **Operasional**: katalog, approval, aset, QR, preventive maintenance, vendor.
 4. **Insight**: knowledge base, laporan lengkap, export, rating.
@@ -215,7 +218,7 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 ## 16. Definition of Done (tiap fase)
 - Migration dan seed data contoh bisa dijalankan dari nol, dan aman pada database yang sudah berisi data.
 - Lint, type check, unit test, integration test, dan build lulus.
-- Test wajib: hak akses lintas outlet/area ditolak, hitungan SLA (luar jam kerja, libur, pause), transisi status, jalur approval tiap pengajuan POS, alasan wajib saat penolakan, pembatasan kirim ulang, submit ganda saat offline, dan validasi kondisi khusus, bukti, serta nomor Void.
+- Test wajib FASE 1: hak akses lintas outlet/area, PIN SO, transisi dan alasan wajib, penugasan approval tertunda tanpa auto-approve, validasi bukti, kondisi khusus dan cakupan duplikat Void, serta retry dan konkurensi submit/kirim ulang. Test jam SLA dan submit ganda saat offline masuk FASE 2.
 - E2E: crew membuat tiket > agent mengerjakan > supervisor outlet mengonfirmasi.
 - Screenshot layar utama pada lebar 360, 768, dan 1440 px, light dan dark.
 - README, panduan deploy, rollback, dan panduan singkat untuk crew outlet.
