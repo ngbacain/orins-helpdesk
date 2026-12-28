@@ -32,20 +32,22 @@ Bukan tujuan versi ini: sistem POS, payroll, inventory/akuntansi, chat internal,
 - Zona waktu Asia/Jakarta. UI Bahasa Indonesia, string disiapkan untuk i18n.
 
 ## 4. Role dan hak akses
+SA adalah Supervisor Area. SO adalah Supervisor Outlet.
+
 | Role | Cakupan lihat | Aksi utama |
 |---|---|---|
 | Crew/Kasir | Tiket outletnya | Buat tiket, komentar, unggah foto |
-| Supervisor Outlet | Tiket outletnya | Konfirmasi selesai, beri rating, approve permintaan outlet |
-| Supervisor Area | Outlet di areanya | Monitor, approve, eskalasi |
+| Supervisor Outlet (SO) | Tiket outletnya | Konfirmasi selesai, beri rating, approve permintaan outlet sesuai jenisnya |
+| Supervisor Area (SA) | Outlet di areanya | Monitor, ajukan tiket, putuskan approval transaksi POS yang diwajibkan, eskalasi |
 | Karyawan Office | Tiket miliknya | Buat tiket dan permintaan |
-| Agent IT (Ops & Maintenance, Developer, SA) | Antrean timnya | Triage, kerjakan, catatan internal |
+| Agent IT (Ops & Maintenance, Developer) | Antrean timnya | Triage, kerjakan, catatan internal, kembalikan atau tolak pengajuan POS |
 | Supervisor IT | Seluruh tiket tim | Assign, override prioritas (wajib alasan) |
 | Manajemen | Semua, read-only | Dashboard dan laporan |
 | Super Admin | Semua | Konfigurasi |
 
 Hak akses ditegakkan di server pada setiap query dan file, bukan hanya disembunyikan di UI.
 
-Login: ikuti sistem yang ada. Untuk akun outlet bersama, sediakan pilih nama + PIN agar pelapor tetap teridentifikasi.
+Ikuti sistem login yang ada. SO memakai email outlet dan SA memakai email pribadi, dengan cakupan sesuai penugasan. Untuk akun outlet bersama, sediakan pilih nama + PIN agar pelapor tetap teridentifikasi.
 
 ## 5. Jenis tiket
 - **Insiden**: sesuatu rusak atau terganggu.
@@ -55,7 +57,7 @@ Login: ikuti sistem yang ada. Untuk akun outlet bersama, sediakan pilih nama + P
 - **Preventive Maintenance**: jadwal berkala yang membuat tiket otomatis.
 
 ## 6. Kategori awal (Kategori > Subkategori, bisa diubah admin)
-- **Transaksi POS** (tim SA): Void Transaksi, Buka Menu. Lihat bagian 7A.
+- **Transaksi POS**: Void Transaksi, Buka Menu, dan Tutup Menu diproses tim IT yang ditetapkan admin. Catat tim tujuan yang perlu dikonfirmasi di `docs/OPEN_QUESTIONS.md`. Lihat bagian 7A.
 - **IT Outlet**: POS/kasir, printer struk, QRIS/EDC, internet, Wi-Fi, tablet order online (GoFood/GrabFood/ShopeeFood), CCTV.
 - **IT Office**: laptop/PC, email, akun dan password, jaringan, printer, software, akses baru.
 
@@ -64,7 +66,7 @@ Tiap subkategori punya: tim tujuan, prioritas default, SLA, field tambahan (form
 ## 7. Field tiket
 Nomor otomatis (`INC-YYMM-00001`, `REQ-`, `PRB-`, `CHG-`, `PM-`), jenis, judul, deskripsi, pelapor, outlet/departemen (terisi otomatis), kontak, kategori, subkategori, aset terkait, dampak, urgensi, prioritas, status, tim, assignee, watcher, lampiran, waktu kejadian, waktu dibuat/direspons/selesai/ditutup, target SLA, sumber (web, QR, email, WhatsApp), solusi, akar masalah, biaya perbaikan, vendor, rating, komentar publik, catatan internal, log aktivitas.
 
-## 7A. Form Void dan Buka Menu
+## 7A. Form Void, Buka Menu, dan Tutup Menu
 
 ### Field umum
 - Nama outlet (terisi otomatis)
@@ -82,7 +84,7 @@ Crew memilih salah satu jenis void. Field dan bukti berubah sesuai pilihan.
 | Batal transaksi | No transaksi void | Bukti transaksi yang di-void |
 | Hapus menu tersimpan | No transaksi void | Bukti transaksi/menu tersimpan |
 
-Jenis transaksi contoh: Takeaway, Dine in, GoFood, GrabFood, Shopee.
+Jenis transaksi Void: Takeaway dan Delivery (offline), GoFood, GrabFood, dan ShopeeFood. GoFood dan GrabFood sudah terintegrasi. Void untuk kedua kanal tersebut hanya tersedia untuk kondisi khusus: **Tidak dapat driver**, **Hujan**, atau **Lainnya** dengan keterangan wajib. Bukti transaksi tetap wajib sesuai jenis Void.
 
 Validasi (klien dan server):
 - Tidak bisa dikirim sebelum semua bukti wajib terunggah.
@@ -90,8 +92,8 @@ Validasi (klien dan server):
 - No transaksi diawali `SM` diikuti angka. No salah dan no benar tidak boleh sama.
 - Peringatkan jika no transaksi void sudah pernah diajukan di tiket lain yang belum dibatalkan.
 
-### Buka Menu
-Jenis transaksi: Semua penjualan (online dan offline), Online, Offline. Detail masalah berisi menu yang diminta dibuka, misalnya "buka menu all mentai series".
+### Buka Menu dan Tutup Menu
+Keduanya memakai field umum dan pilihan jenis transaksi yang sama: Semua penjualan (online dan offline), Online, Offline. Detail wajib menyebut menu yang diminta dibuka atau ditutup.
 
 ### Tampilan untuk agent
 Detail tiket menampilkan bukti berdampingan dan ringkasan teks yang bisa disalin:
@@ -103,6 +105,7 @@ Nama Outlet:
 Nama PIC:
 Waktu Kejadian:
 Jenis transaksi:
+Kondisi khusus (GoFood/GrabFood, bila berlaku):
 Detail masalah:
 No transaksi void/salah:
 No transaksi benar:
@@ -110,6 +113,7 @@ No transaksi benar:
 
 ```
 Format Menu
+Jenis pengajuan (Buka Menu/Tutup Menu):
 Nama Outlet:
 Nama PIC:
 Waktu Kejadian:
@@ -117,7 +121,18 @@ Jenis transaksi:
 Detail masalah:
 ```
 
-Approval void belum ditentukan: buat approval bisa dinyalakan per jenis void (default mati) dan catat di `docs/OPEN_QUESTIONS.md`.
+### Approval, penanganan IT, dan kirim ulang
+
+| Pengajuan | Approval sebelum diproses IT |
+|---|---|
+| Void Takeaway dan Delivery | Wajib disetujui SA untuk area outlet |
+| Void GoFood, GrabFood, dan ShopeeFood | Langsung ke IT |
+| Buka Menu dan Tutup Menu | Wajib disetujui SA untuk area outlet |
+
+- Jika pengaju adalah SA untuk outlet di areanya, teruskan langsung ke IT. Server memeriksa peran dan penugasan area.
+- Saat **Menunggu Approval**, SA dapat menyetujui atau menolak dengan alasan wajib untuk penolakan. Status **Approval Ditolak** mengakhiri pengajuan tersebut.
+- IT dapat memilih **Kembalikan** untuk memindahkan tiket ke **Perlu Perbaikan**, atau **Tolak** untuk memindahkannya ke **Ditolak IT** (final). Kedua tindakan membutuhkan alasan. Outlet melihat alasan dan hanya dapat mengirim ulang dari **Perlu Perbaikan**.
+- Kirim ulang memakai nomor tiket yang sama dan menyimpan revisi. Outlet dapat memperbaiki bukti atau nomor pada Void, atau cakupan dan detail menu pada Buka/Tutup Menu. Validasi ulang dan terapkan aturan approval pada revisi baru. Simpan alasan, keputusan, aktor, dan waktu di audit.
 
 ## 8. Prioritas dan SLA (nilai CONTOH, semua bisa dikonfigurasi)
 Prioritas dihitung dari Dampak x Urgensi.
@@ -125,17 +140,17 @@ Prioritas dihitung dari Dampak x Urgensi.
 | Prioritas | Contoh | Respons | Selesai |
 |---|---|---|---|
 | P1 Kritis | Outlet tidak bisa jualan, internet/server kantor mati, insiden keamanan data | 15 menit | 4 jam |
-| P2 Tinggi | QRIS mati, printer kasir mati, void, buka menu | 30 menit | 8 jam |
+| P2 Tinggi | QRIS mati, printer kasir mati, void, buka menu, tutup menu | 30 menit | 8 jam |
 | P3 Sedang | Printer struk bermasalah tapi ada cadangan | 2 jam | 2 hari kerja |
 | P4 Rendah | Permintaan ATK, perbaikan kosmetik | 1 hari kerja | 5 hari kerja |
 
 - Kalender kerja per tim: jam operasional outlet (CONTOH 10.00-22.00, 7 hari), jam office (CONTOH Senin-Jumat 08.00-17.00), hari libur nasional.
 - P1 memakai notifikasi beruntun sampai ada yang mengakui.
 - Eskalasi 4 level: 50% waktu ke assignee, 75% ke supervisor, 100% ke kepala IT, 150% ke manajemen.
-- SLA pause pada status Menunggu Pelapor, Menunggu Sparepart, Menunggu Approval. Status Menunggu Vendor dapat diatur pause atau tidak.
+- SLA pause pada status Menunggu Pelapor, Menunggu Sparepart, Menunggu Approval, dan Perlu Perbaikan yang menunggu outlet. Status Menunggu Vendor dapat diatur pause atau tidak.
 
 ## 9. Workflow
-Baru > Ditugaskan > Diproses > (Menunggu ...) > Selesai > Ditutup. Tambahan: Dibatalkan, Dibuka Lagi.
+Baru > Ditugaskan > Diproses > (Menunggu ...) > Selesai > Ditutup. Tambahan: Dibatalkan, Dibuka Lagi. Transaksi POS memakai Menunggu Approval, Approval Ditolak, Perlu Perbaikan, dan Ditolak IT sesuai bagian 7A.
 - Transisi yang tidak valid ditolak server.
 - Selesai wajib mengisi solusi. Pelapor konfirmasi; jika diam 3 hari, tutup otomatis.
 - Buka lagi maksimal 7 hari setelah ditutup.
@@ -161,7 +176,7 @@ Baru > Ditugaskan > Diproses > (Menunggu ...) > Selesai > Ditutup. Tambahan: Dib
 In-app, web push, dan email (SMTP dapat dikonfigurasi). WhatsApp lewat adapter ke WhatsApp Business API resmi, bisa dinyalakan belakangan. Antrekan pengiriman dengan retry dan log. Jangan kirim isi sensitif di notifikasi.
 
 ## 12. Dashboard dan KPI
-Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu respons dan penyelesaian, umur backlog, reopen rate, rating kepuasan, 10 outlet dan 10 aset paling bermasalah, biaya perbaikan per outlet, jumlah void per outlet dan per jenis void. Filter tanggal, area, outlet, tim, kategori. Export CSV/XLSX dan PDF. Definisikan rumus tiap KPI di `docs/METRICS.md`.
+Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu respons dan penyelesaian, umur backlog, reopen rate, rating kepuasan, 10 outlet dan 10 aset paling bermasalah, biaya perbaikan per outlet, jumlah void per outlet dan per jenis void, hasil akhir transaksi POS, serta jumlah pengembalian oleh IT. Filter tanggal, area, outlet, tim, kategori. Export CSV/XLSX dan PDF. Definisikan rumus tiap KPI di `docs/METRICS.md`.
 
 ## 13. UI/UX: Material Design 3 (https://m3.material.io)
 **Catatan teknis penting:** `@material/web` berstatus maintenance mode dan Material 3 Expressive belum diimplementasikan resmi untuk web. Jadi jangan bergantung pada library itu. Ikuti spesifikasi M3, terapkan sebagai design token (CSS custom properties) pada komponen sendiri di atas primitive yang aksesibel. Jika repo sudah punya library UI, pakai itu dan pasang token M3.
@@ -175,7 +190,7 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 - Aksesibilitas WCAG 2.1 AA, target sentuh minimal 48x48, navigasi keyboard, label screen reader.
 - Setiap layar punya state loading (skeleton), kosong, error, offline, dan tanpa izin.
 
-**Alur outlet (paling penting):** scan QR outlet/perangkat atau tekan FAB > pilih kategori dengan ikon besar > foto > satu kalimat keluhan > kirim. Outlet dan pelapor terisi otomatis. Bahasa sederhana, tanpa istilah ITIL. Void dan Buka Menu memakai form khusus di bagian 7A.
+**Alur outlet (paling penting):** scan QR outlet/perangkat atau tekan FAB > pilih kategori dengan ikon besar > foto > satu kalimat keluhan > kirim. Outlet dan pelapor terisi otomatis. Bahasa sederhana, tanpa istilah ITIL. Void, Buka Menu, dan Tutup Menu memakai form khusus di bagian 7A.
 
 **Layar wajib:** Login, Beranda pelapor, Buat tiket, Detail tiket (timeline), Antrean agent (table dan kanban), Detail aset, Approval, Dashboard, Knowledge base, Admin.
 
@@ -187,11 +202,11 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 - Keamanan: validasi input server, proteksi XSS/CSRF/SQL injection, rate limit, validasi tipe dan ukuran file, lampiran tidak bisa diakses publik, hash password/PIN, lockout, session timeout, audit log append-only.
 - Data pribadi mengikuti UU PDP (UU 27/2022): minimalkan data dan atur retensi.
 - Secrets hanya di environment variable; sediakan `.env.example`.
-- Backup harian dan prosedur restore yang sudah diuji.
+- Backup harian PostgreSQL dan bukti ke penyimpanan di luar server, dengan prosedur restore yang diuji. Ukur pertumbuhan disk dan terapkan retensi bukti yang disetujui, termasuk masa simpan salinan backup. Lihat estimasi di `docs/DISCOVERY.md`.
 - API terdokumentasi (OpenAPI) dan webhook, supaya nanti bisa menerima alert dari MikroTik/Omada untuk membuat tiket otomatis.
 
 ## 15. Fase
-1. **MVP**: auth, role, master outlet, kategori, buat/kelola tiket, form Void dan Buka Menu, lampiran, komentar, assignment, notifikasi in-app dan email.
+1. **MVP**: auth, role, master outlet, kategori, buat/kelola tiket, form Void, Buka Menu, dan Tutup Menu, approval SA untuk transaksi POS yang diwajibkan, routing IT yang dapat diatur admin, pengembalian/kirim ulang dan penolakan final, lampiran, komentar, assignment, notifikasi in-app dan email.
 2. **SLA**: kalender, eskalasi, automation, duplikat, tiket induk-anak, dashboard dasar, PWA offline.
 3. **Operasional**: katalog, approval, aset, QR, preventive maintenance, vendor.
 4. **Insight**: knowledge base, laporan lengkap, export, rating.
@@ -200,7 +215,7 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 ## 16. Definition of Done (tiap fase)
 - Migration dan seed data contoh bisa dijalankan dari nol, dan aman pada database yang sudah berisi data.
 - Lint, type check, unit test, integration test, dan build lulus.
-- Test wajib: hak akses lintas outlet ditolak, hitungan SLA (luar jam kerja, libur, pause), transisi status, approval, submit ganda saat offline, void ditolak jika bukti atau nomor wajib tidak lengkap.
+- Test wajib: hak akses lintas outlet/area ditolak, hitungan SLA (luar jam kerja, libur, pause), transisi status, jalur approval tiap pengajuan POS, alasan wajib saat penolakan, pembatasan kirim ulang, submit ganda saat offline, dan validasi kondisi khusus, bukti, serta nomor Void.
 - E2E: crew membuat tiket > agent mengerjakan > supervisor outlet mengonfirmasi.
 - Screenshot layar utama pada lebar 360, 768, dan 1440 px, light dan dark.
 - README, panduan deploy, rollback, dan panduan singkat untuk crew outlet.
