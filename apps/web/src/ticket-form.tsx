@@ -1,15 +1,16 @@
+import { channelLabels, copy, exceptionLabels, menuScopeLabels, voidKindLabels } from './i18n/id.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, Calendar, CalendarCell, CalendarGrid, DateInput, DatePicker, DateSegment, Dialog, Group,
   Heading, Label, Popover, TimeField } from 'react-aria-components';
 import { parseDateTime, toCalendarDate, toTime, today } from '@internationalized/date';
-import { channelLabels, exceptionLabels, menuScopeLabels, voidKindLabels, type Slot } from '../../../packages/ticket-values.js';
+import type { Slot } from '../../../packages/ticket-values.js';
 import { api, errorMessage, type Category, type Evidence, type TicketDetail, type Viewer } from './api.js';
 import { compress } from './evidence.js';
 
 const formatJakarta = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
-const fileLabels: Record<Slot, string> = { void: 'Bukti transaksi Void', replacement: 'Bukti transaksi pengganti', photo: 'Foto pendukung' };
+const fileLabels: Record<Slot, string> = { void: copy.buktiTransaksiVoid, replacement: copy.buktiTransaksiPengganti, photo: copy.fotoPendukung };
 
 function defaultTime(previous: unknown) {
   return formatJakarta.format(previous ? new Date(String(previous)) : new Date()).replace(' ', 'T');
@@ -44,6 +45,8 @@ export function TicketForm({ viewer, edit, onDone }: {
   const isMenu = category?.kind === 'menu_open' || category?.kind === 'menu_close';
   const special = channel === 'gofood' || channel === 'grabfood';
   const replace = isVoid && voidKind === 'replace';
+  const crewSelection = viewer.role === 'outlet' && !edit;
+  const quickIncident = crewSelection && category?.kind === 'incident' && !category.form_fields.length;
   const slots: Slot[] = isVoid ? (replace ? ['void', 'replacement'] : ['void']) : ['photo'];
   const existing = (slot: Slot): Evidence[] => edit?.attachments.filter(file => file.slot === slot && !file.purged_at && !file.supplemental) ?? [];
 
@@ -81,8 +84,9 @@ export function TicketForm({ viewer, edit, onDone }: {
             : { menuScope: text('menuScope') }),
         } : undefined;
         const fields = Object.fromEntries((category?.form_fields ?? []).map(field => [field.key, text('field_' + field.key)]));
+        const description = text('description');
         operation.current = { key: crypto.randomUUID(), body: {
-          title: text('title'), description: text('description'), pos, fields, draftId: draft?.id, attachmentIds,
+          title: quickIncident ? description.slice(0, 160) : text('title'), description, pos, fields, draftId: draft?.id, attachmentIds,
           ...(edit ? { version: edit.version } : { categoryId, outletId, contact: text('contact') || undefined }),
         } };
       }
@@ -109,45 +113,51 @@ export function TicketForm({ viewer, edit, onDone }: {
     } catch { /* Submit tetap menjalankan pemeriksaan server. */ }
   }
 
-  if (initial) return <p role="status">Memuat formulir…</p>;
+  if (initial) return <p role="status">{copy.memuatFormulir}</p>;
   return <section className="panel form-panel">
-    <h1>{edit ? 'Koreksi pengajuan' : 'Buat tiket'}</h1>
+    <h1>{edit ? copy.koreksiPengajuan : copy.buatTiket}</h1>
     <form onSubmit={submit} onChange={() => { operation.current = null; }}>
       <fieldset disabled={pending}>
-        {!edit && <label>Kategori<select value={categoryId} onChange={event => setCategory(event.target.value)} required>
+        {crewSelection && <fieldset><legend>{copy.kategori}</legend><div className="category-grid">
+          {categories.map(item => <Button key={item.id} className="button category-tile" aria-pressed={categoryId === item.id}
+            onPress={() => { setCategory(item.id); operation.current = null; }}>
+            <span aria-hidden="true">{{ incident: '⚠', request: '✎', void: '⊘', menu_open: '＋', menu_close: '−' }[item.kind]}</span>
+            {item.name}
+          </Button>)}
+        </div></fieldset>}
+        {!edit && !crewSelection && <label>{copy.kategori}<select value={categoryId} onChange={event => setCategory(event.target.value)} required>
           {categories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>}
-        {!edit && viewer.role === 'sa' && <label>Outlet<select name="outletId" required>
+        {!edit && viewer.role === 'sa' && <label>{copy.outlet}<select name="outletId" required>
           {outlets.map(outlet => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}
         </select></label>}
-        {(edit?.outlet_name || viewer.role === 'outlet') && <label>Nama outlet
-          <input value={edit?.outlet_name ?? outlets.find(outlet => outlet.id === viewer.outlet_id)?.name ?? ''} readOnly />
+        {(edit?.outlet_name || viewer.role === 'outlet') && <label>{copy.namaOutlet}<input value={edit?.outlet_name ?? outlets.find(outlet => outlet.id === viewer.outlet_id)?.name ?? ''} readOnly />
         </label>}
-        {viewer.role === 'office' && <label>Departemen
-          <input value={viewer.department_name ?? ''} readOnly />
+        {viewer.role === 'office' && <label>{copy.departemen}<input value={viewer.department_name ?? ''} readOnly />
         </label>}
         {slots.map(slot => <label key={slot}>{fileLabels[slot]}
           <input name={slot} type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
-            required={Boolean((slot !== 'photo' || category?.photo_required) && !existing(slot).length)} />
-          {existing(slot).map(file => <span className="hint" key={file.id}>{file.filename} tersedia</span>)}
+            required={Boolean((slot !== 'photo' || category?.photo_required || quickIncident) && !existing(slot).length)} />
+          {existing(slot).map(file => <span className="hint" key={file.id}>{file.filename} {copy.tersedia}</span>)}
         </label>)}
-        <label>Judul<input name="title" required maxLength={160} defaultValue={edit?.title} /></label>
-        <label>Detail masalah<textarea name="description" required maxLength={4000} defaultValue={edit?.description} /></label>
-        {viewer.role === 'office' && !edit && <label>Kontak<input name="contact" maxLength={150} /></label>}
+        {!quickIncident && <label>{copy.judul}<input name="title" required maxLength={160} defaultValue={edit?.title} /></label>}
+        {quickIncident ? <label>{copy.detailMasalah}<input name="description" required maxLength={240} placeholder={copy.tulisMasalahDalamSatuKalimat} /></label>
+          : <label>{copy.detailMasalah}<textarea name="description" required maxLength={4000} defaultValue={edit?.description} /></label>}
+        {viewer.role === 'office' && !edit && <label>{copy.kontak}<input name="contact" maxLength={150} /></label>}
         {(isVoid || isMenu) && <>
-          <label>Nama PIC<input name="pic" required maxLength={100} defaultValue={String(edit?.form.pic ?? viewer.crew_name ?? viewer.display_name)} /></label>
+          <label>{copy.namaPic}<input name="pic" required maxLength={100} defaultValue={String(edit?.form.pic ?? viewer.crew_name ?? viewer.display_name)} /></label>
           <div className="date-time">
             <DatePicker value={date} isRequired maxValue={today('Asia/Jakarta')} onChange={value => {
               if (value) { setDate(value); operation.current = null; }
             }}>
-              <Label>Tanggal kejadian</Label>
+              <Label>{copy.tanggalKejadian}</Label>
               <Group className="date-group"><DateInput className="date-input">{segment => <DateSegment segment={segment} />}</DateInput>
-                <Button className="button" aria-label="Buka kalender">Kalender</Button>
+                <Button className="button" aria-label={copy.bukaKalender}>{copy.kalender}</Button>
               </Group>
               <Popover className="calendar-popover"><Dialog>
                 <Calendar>
-                  <div className="section-title"><Button className="button" slot="previous" aria-label="Bulan sebelumnya">‹</Button>
-                    <Heading /><Button className="button" slot="next" aria-label="Bulan berikutnya">›</Button></div>
+                  <div className="section-title"><Button className="button" slot="previous" aria-label={copy.bulanSebelumnya}>‹</Button>
+                    <Heading /><Button className="button" slot="next" aria-label={copy.bulanBerikutnya}>›</Button></div>
                   <CalendarGrid>{cell => <CalendarCell date={cell} />}</CalendarGrid>
                 </Calendar>
               </Dialog></Popover>
@@ -155,30 +165,30 @@ export function TicketForm({ viewer, edit, onDone }: {
             <TimeField value={time} hourCycle={24} isRequired onChange={value => {
               if (value) { setTime(value); operation.current = null; }
             }}>
-              <Label>Jam kejadian (WIB)</Label>
+              <Label>{copy.jamKejadianWib}</Label>
               <DateInput className="date-input">{segment => <DateSegment segment={segment} />}</DateInput>
             </TimeField>
           </div>
         </>}
-        {isMenu && <label>Cakupan penjualan<select name="menuScope" defaultValue={String(edit?.form.menuScope ?? 'all')}>
+        {isMenu && <label>{copy.cakupanPenjualan}<select name="menuScope" defaultValue={String(edit?.form.menuScope ?? 'all')}>
           {Object.entries(menuScopeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>}
         {isVoid && <>
-          <label>Jenis transaksi<select value={channel} onChange={event => setChannel(event.target.value)}>
+          <label>{copy.jenisTransaksi}<select value={channel} onChange={event => setChannel(event.target.value)}>
             {Object.entries(channelLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
-          <label>Jenis Void<select value={voidKind} onChange={event => setVoidKind(event.target.value)}>
+          <label>{copy.jenisVoid}<select value={voidKind} onChange={event => setVoidKind(event.target.value)}>
             {Object.entries(voidKindLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
-          <label>Nomor transaksi Void<input name="voidNo" required pattern="[Ss][Mm][0-9]+" defaultValue={String(edit?.form.voidNo ?? '')}
+          <label>{copy.nomorTransaksiVoid}<input name="voidNo" required pattern="[Ss][Mm][0-9]+" defaultValue={String(edit?.form.voidNo ?? '')}
             onBlur={event => void checkDuplicate(event.target.form)} /></label>
-          {replace && <label>Nomor transaksi pengganti<input name="replacementNo" required pattern="[Ss][Mm][0-9]+"
+          {replace && <label>{copy.nomorTransaksiPengganti}<input name="replacementNo" required pattern="[Ss][Mm][0-9]+"
             defaultValue={String(edit?.form.replacementNo ?? '')} onBlur={event => void checkDuplicate(event.target.form)} /></label>}
-          {warning && <p className="notice" role="status">Nomor transaksi juga digunakan pada pengajuan lain.</p>}
-          {special && <label>Kondisi khusus<select required value={exception} onChange={event => setException(event.target.value)}>
-            <option value="">Pilih kondisi</option>{Object.entries(exceptionLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          {warning && <p className="notice" role="status">{copy.nomorTransaksiJugaDigunakanPadaPengajuanLain}</p>}
+          {special && <label>{copy.kondisiKhusus}<select required value={exception} onChange={event => setException(event.target.value)}>
+            <option value="">{copy.pilihKondisi}</option>{Object.entries(exceptionLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>}
-          {special && exception === 'other' && <label>Keterangan kondisi<textarea name="exceptionDetail" required maxLength={500} defaultValue={String(edit?.form.exceptionDetail ?? '')} /></label>}
+          {special && exception === 'other' && <label>{copy.keteranganKondisi}<textarea name="exceptionDetail" required maxLength={500} defaultValue={String(edit?.form.exceptionDetail ?? '')} /></label>}
         </>}
         {category?.form_fields.map(field => <label key={field.key}>{field.label}
           <input name={'field_' + field.key} maxLength={500} required={field.required}
@@ -186,7 +196,7 @@ export function TicketForm({ viewer, edit, onDone }: {
         </label>)}
       </fieldset>
       {error && <p className="error" role="alert">{error}</p>}
-      <Button type="submit" className="button primary" isDisabled={pending || !category}>{pending ? 'Mengirim…' : edit ? 'Kirim ulang' : 'Kirim tiket'}</Button>
+      <Button type="submit" className="button primary" isDisabled={pending || !category}>{pending ? 'Mengirim…' : edit ? copy.kirimUlang : copy.kirimTiket}</Button>
     </form>
   </section>;
 }

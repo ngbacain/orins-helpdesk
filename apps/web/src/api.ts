@@ -1,9 +1,11 @@
+import { copy } from './i18n/id.js';
 import type { Role, Slot, Status, TicketKind } from '../../../packages/contracts.js';
 
 export interface Viewer {
   id: string; role: Role; display_name: string; outlet_id: string | null;
   department_id: string | null; department_name: string | null;
   crew_id: string | null; crew_name: string | null; identity_role: 'crew' | 'so' | null;
+  pin_change_required: boolean;
 }
 export interface Identity { id: string; display_name: string; role: 'crew' | 'so' }
 export interface Category {
@@ -15,9 +17,11 @@ export interface Ticket {
   assignee_id: string | null; outlet_id: string | null; title: string; description: string;
   priority: number; status: Status; category_id: string; kind: TicketKind;
   version: number; revision: number; created_at: string; solution: string | null;
+  outlet_name: string | null; department_name: string | null; category_name: string; assignee_name: string | null;
 }
 export interface Evidence { id: string; slot: Slot; filename: string; purged_at?: string | null; supplemental?: boolean }
-export type TicketDetail = Ticket & { outlet_name: string | null; department_name: string | null; form: Record<string, unknown>; attachments: Evidence[] };
+export type TicketDetail = Ticket & { reporter_name: string; team_name: string; contact: string | null;
+  category_fields: { key: string; label: string }[]; form: Record<string, unknown>; attachments: Evidence[] };
 export interface Approval { id: string; ticket_id: string; number: string; assigned_to: string | null; outlet_name: string; title: string; version: number; created_at: string }
 
 class ApiError extends Error {
@@ -33,14 +37,14 @@ export async function api<T>(path: string, method = 'GET', data?: unknown, heade
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { message?: string; fields?: { field: string; message: string }[] };
     const detail = error.fields?.map(issue => `${issue.field}: ${issue.message}`).join(', ');
-    throw new ApiError(response.status, detail || error.message || 'Permintaan gagal');
+    throw new ApiError(response.status, detail || error.message || copy.permintaanGagal);
   }
   return response.json() as Promise<T>;
 }
 
 export function errorMessage(error: unknown) {
-  if (error instanceof TypeError && !navigator.onLine) return 'Sedang offline. Sambungkan kembali untuk melanjutkan.';
-  return error instanceof Error ? error.message : 'Terjadi kesalahan';
+  if (error instanceof TypeError && !navigator.onLine) return copy.sedangOfflineSambungkanKembaliUntukMelanjutkan;
+  return error instanceof Error ? error.message : copy.terjadiKesalahan;
 }
 
 export const jakarta = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });

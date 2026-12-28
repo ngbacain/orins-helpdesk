@@ -34,6 +34,78 @@ async function capture(page: Page, name: string, info: TestInfo) {
   if (original) await page.setViewportSize(original);
 }
 
+test('B1 tautan detail bertahan saat refresh dan kembali ke antrean dengan Back', async ({ browser }) => {
+  const page = await browser.newPage({ baseURL: fixture.url });
+  try {
+    await login(page, 'outlet-a', true);
+    const create = await page.request.post('/api/v1/tickets', { headers: { 'Idempotency-Key': 'browser-route-red' },
+      data: { categoryId: 'outlet-incident', title: 'CONTOH detail browser', description: 'CONTOH' } });
+    expect(create.status()).toBe(201);
+    const { id } = await create.json() as { id: string };
+    await page.reload();
+    await page.getByRole('button', { name: /CONTOH detail browser/ }).click();
+    await expect(page).toHaveURL('/tickets/' + id);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'CONTOH detail browser' })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Tiket', exact: true })).toBeVisible();
+  } finally { await page.close(); }
+});
+
+test('B2 admin mengatur master melalui field dan dropdown', async ({ browser }) => {
+  const page = await browser.newPage({ baseURL: fixture.url });
+  try {
+    await login(page, 'admin');
+    await page.getByRole('button', { name: 'Admin', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Jenis konfigurasi' }).selectOption('outlets');
+    await expect(page.getByRole('combobox', { name: 'Area', exact: true })).toBeVisible();
+    await page.getByRole('textbox', { name: 'Kode', exact: true }).fill('contoh-outlet-e2e');
+    await page.getByRole('textbox', { name: 'Nama', exact: true }).fill('CONTOH Outlet Form');
+    await page.getByRole('combobox', { name: 'Area', exact: true }).selectOption('area-a');
+    await page.getByRole('button', { name: 'Simpan konfigurasi' }).click();
+    await expect(page.getByText('Konfigurasi tersimpan.', { exact: true })).toBeVisible();
+  } finally { await page.close(); }
+});
+
+test('A1 badge IT mengambil hitungan baru sendiri dan notifikasi punya tautan tiket', async ({ browser }) => {
+  const adminView = await browser.newPage({ baseURL: fixture.url });
+  const crewView = await browser.newPage({ baseURL: fixture.url });
+  try {
+    await adminView.clock.install();
+    await login(adminView, 'agent');
+    await expect(adminView.getByRole('button', { name: 'Notifikasi, 0 belum dibaca' })).toBeVisible();
+    await login(crewView, 'outlet-a', true);
+    const submitted = await crewView.request.post('/api/v1/tickets', { headers: { 'Idempotency-Key': 'inbox-test-new' },
+      data: { categoryId: 'outlet-incident', title: 'CONTOH Notifikasi Poll', description: 'CONTOH' } });
+    expect(submitted.status()).toBe(201);
+    const { id, number } = await submitted.json() as { id: string; number: string };
+    await adminView.clock.fastForward(45000);
+    await adminView.getByRole('button', { name: 'Notifikasi, 1 belum dibaca' }).click();
+    const link = adminView.getByRole('link', { name: new RegExp(number) });
+    await expect(link).toHaveAttribute('href', '/tickets/' + id);
+    await link.click();
+    await expect(adminView.getByRole('heading', { name: 'CONTOH Notifikasi Poll' })).toBeVisible();
+    await expect(adminView.getByRole('button', { name: 'Notifikasi, 0 belum dibaca' })).toBeVisible();
+  } finally { await Promise.all([adminView.close(), crewView.close()]); }
+});
+
+test('B4/B5 crew mengirim insiden lewat kategori ikon, foto dan satu kalimat', async ({ browser }) => {
+  const page = await browser.newPage({ baseURL: fixture.url });
+  try {
+    await login(page, 'outlet-a', true);
+    await page.getByRole('button', { name: 'Buat tiket', exact: true }).click();
+    const category = page.getByRole('button', { name: 'CONTOH IT Outlet', exact: true });
+    await expect(category.locator('[aria-hidden=true]')).toBeVisible();
+    await category.click();
+    await expect(page.getByRole('textbox', { name: 'Judul', exact: true })).toHaveCount(0);
+    await page.getByLabel('Foto pendukung').setInputFiles({ name: 'contoh.png', mimeType: 'image/png', buffer: png });
+    await page.getByRole('textbox', { name: 'Detail masalah', exact: true }).fill('CONTOH modem tidak menyala');
+    await page.getByRole('button', { name: 'Kirim tiket', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'CONTOH modem tidak menyala' })).toBeVisible();
+    await expect(page.getByTestId('ticket-state').locator('[aria-hidden=true]')).toHaveCount(2);
+  } finally { await page.close(); }
+});
+
 test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmasi', async ({ browser }, info) => {
   const outletContext = await browser.newContext({ baseURL: fixture.url, viewport: { width: 360, height: 800 }, colorScheme: 'light' });
   const saContext = await browser.newContext({ baseURL: fixture.url });
@@ -45,7 +117,7 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await expect(crew.getByRole('heading', { name: 'Tiket', exact: true })).toBeVisible();
     await capture(crew, 'portal', info);
     await crew.getByRole('button', { name: 'Buat tiket', exact: true }).click();
-    await crew.getByRole('combobox', { name: 'Kategori', exact: true }).selectOption('pos-void');
+    await crew.getByRole('button', { name: 'Void Transaksi', exact: true }).click();
     await capture(crew, 'formulir-void', info);
     await crew.getByLabel('Bukti transaksi Void').setInputFiles({ name: 'contoh.png', mimeType: 'image/png', buffer: png });
     await crew.getByLabel('Judul', { exact: true }).fill('CONTOH Void E2E');
@@ -96,6 +168,8 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await crew.getByRole('combobox', { name: 'Identitas SO', exact: true }).selectOption('so-demo');
     await crew.getByLabel('PIN SO', { exact: true }).fill(fixture.credentials.soPin);
     await crew.getByRole('dialog').getByRole('button', { name: 'Konfirmasi selesai', exact: true }).click();
+    await crew.getByLabel('PIN SO baru', { exact: true }).fill(fixture.credentials.crewPin);
+    await crew.getByRole('dialog').getByRole('button', { name: 'Konfirmasi selesai', exact: true }).click();
     await expect(crew.getByText('P2 · Ditutup', { exact: true })).toBeVisible();
 
     await capture(crew, 'tiket', info);
@@ -112,9 +186,16 @@ test('admin membuat akun office, pelapor mengoreksi solusi lalu mengonfirmasi, d
     await admin!.getByRole('button', { name: 'Admin', exact: true }).click();
     async function configure(resource: string, payload: object) {
       await admin!.getByRole('combobox', { name: 'Jenis konfigurasi' }).selectOption(resource);
-      await admin!.getByRole('textbox', { name: 'Nilai JSON' }).fill(JSON.stringify(payload));
+      const data = payload as Record<string, string>;
+      await admin!.getByRole('textbox', { name: 'Kode', exact: true }).fill(data.id!);
+      await admin!.getByRole('textbox', { name: 'Nama', exact: true }).fill(data.name ?? data.displayName!);
+      if (resource === 'accounts') {
+        await admin!.getByLabel('Email', { exact: true }).fill(data.email!);
+        await admin!.getByRole('combobox', { name: 'Role', exact: true }).selectOption(data.role!);
+        await admin!.getByRole('combobox', { name: 'Departemen', exact: true }).selectOption(data.departmentId!);
+        await admin!.getByLabel('Kata sandi', { exact: true }).fill(data.password!);
+      }
       await admin!.getByRole('button', { name: 'Simpan konfigurasi' }).click();
-      await expect(admin!.getByRole('textbox', { name: 'Nilai JSON' })).toHaveValue('');
       await expect(admin!.getByText('Konfigurasi tersimpan.', { exact: true })).toBeVisible();
     }
     await configure('departments', { id: 'office-e2e', name: 'CONTOH Departemen Office E2E' });

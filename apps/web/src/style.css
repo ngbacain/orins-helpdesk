@@ -202,3 +202,12 @@ summary { cursor: pointer; padding-block: var(--space-2); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+.category-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .5rem; }
+.category-tile { display: flex; min-height: 4rem; flex-direction: column; align-items: flex-start; justify-content: center; gap: .25rem; }
+.category-tile span { font-size: 1.25rem; }
+.ticket-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin-block: 1rem; }
+.ticket-meta dt { color: var(--on-surface-variant); font-size: .875rem; }
+.ticket-meta dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
+.queue-filters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-block: .75rem; }
+.queue-filters label { flex: 1 1 10rem; }
+.ticket-icon { margin-inline-end: .3rem; }
