@@ -2,6 +2,7 @@ import type { Role, Slot, Status, TicketKind } from '../../../packages/contracts
 
 export interface Viewer {
   id: string; role: Role; display_name: string; outlet_id: string | null;
+  department_id: string | null; department_name: string | null;
   crew_id: string | null; crew_name: string | null; identity_role: 'crew' | 'so' | null;
 }
 export interface Identity { id: string; display_name: string; role: 'crew' | 'so' }
@@ -16,7 +17,7 @@ export interface Ticket {
   version: number; revision: number; created_at: string; solution: string | null;
 }
 export interface Evidence { id: string; slot: Slot; filename: string; purged_at?: string | null; supplemental?: boolean }
-export type TicketDetail = Ticket & { outlet_name: string | null; form: Record<string, unknown>; attachments: Evidence[] };
+export type TicketDetail = Ticket & { outlet_name: string | null; department_name: string | null; form: Record<string, unknown>; attachments: Evidence[] };
 export interface Approval { id: string; ticket_id: string; number: string; assigned_to: string | null; outlet_name: string; title: string; version: number; created_at: string }
 
 class ApiError extends Error {

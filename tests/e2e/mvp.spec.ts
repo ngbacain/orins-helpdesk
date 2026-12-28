@@ -1,15 +1,15 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
-import { png } from '../support/fixture.js';
+import { png, syntheticCredentials } from '../support/fixture.js';
 import { startBrowserFixture } from './server.js';
 
 let fixture: Awaited<ReturnType<typeof startBrowserFixture>>;
-test.beforeAll(async () => { fixture = await startBrowserFixture(); });
-test.afterAll(async () => { await fixture?.app.close(); });
+test.beforeEach(async () => { fixture = await startBrowserFixture(); });
+test.afterEach(async () => { await fixture?.app.close(); });
 
-async function login(page: Page, user: string, crew = false) {
+async function login(page: Page, user: string, crew = false, password = fixture.credentials.password) {
   await page.goto('/');
   await page.getByLabel('Email', { exact: true }).fill(user + '@contoh.invalid');
-  await page.getByLabel('Kata sandi').fill(fixture.credentials.password);
+  await page.getByLabel('Kata sandi').fill(password);
   await page.getByRole('button', { name: 'Masuk', exact: true }).click();
   if (crew) {
     await page.getByRole('combobox', { name: 'Identitas', exact: true }).selectOption('crew-a:crew');
@@ -102,4 +102,88 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
   } finally {
     await Promise.all([outletContext.close(), saContext.close(), itContext.close(), agentContext.close()]);
   }
+});
+
+test('admin membuat akun office, pelapor mengoreksi solusi lalu mengonfirmasi, dan rekan tidak dapat membaca bukti', async ({ browser }, info) => {
+  const contexts = await Promise.all(Array.from({ length: 5 }, () => browser.newContext({ baseURL: fixture.url })));
+  const [admin, office, peer, supervisor, agent] = await Promise.all(contexts.map(context => context.newPage()));
+  try {
+    await login(admin!, 'admin');
+    await admin!.getByRole('button', { name: 'Admin', exact: true }).click();
+    async function configure(resource: string, payload: object) {
+      await admin!.getByRole('combobox', { name: 'Jenis konfigurasi' }).selectOption(resource);
+      await admin!.getByRole('textbox', { name: 'Nilai JSON' }).fill(JSON.stringify(payload));
+      await admin!.getByRole('button', { name: 'Simpan konfigurasi' }).click();
+      await expect(admin!.getByRole('textbox', { name: 'Nilai JSON' })).toHaveValue('');
+      await expect(admin!.getByText('Konfigurasi tersimpan.', { exact: true })).toBeVisible();
+    }
+    await configure('departments', { id: 'office-e2e', name: 'CONTOH Departemen Office E2E' });
+    const users = ['office-pelapor-e2e', 'office-rekan-e2e'].map(id => ({
+      id, email: id + '@contoh.invalid', displayName: 'CONTOH ' + id, role: 'office',
+      departmentId: 'office-e2e', password: syntheticCredentials().password,
+    }));
+    for (const user of users) await configure('accounts', user);
+    await login(office!, users[0]!.id, false, users[0]!.password);
+    await office!.getByRole('button', { name: 'Buat tiket', exact: true }).click();
+    await expect(office!.getByRole('textbox', { name: 'Departemen', exact: true })).toHaveValue('CONTOH Departemen Office E2E');
+    const categories = office!.getByRole('combobox', { name: 'Kategori', exact: true });
+    await expect(categories.getByRole('option')).toHaveCount(2);
+    await categories.selectOption('office-incident');
+    await office!.getByLabel('Foto pendukung').setInputFiles({ name: 'contoh.png', mimeType: 'image/png', buffer: png });
+    await office!.getByLabel('Judul', { exact: true }).fill('CONTOH Printer Office E2E');
+    await office!.getByLabel('Detail masalah', { exact: true }).fill('CONTOH printer office tidak mencetak');
+    const submission = office!.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/v1/tickets'));
+    await office!.getByRole('button', { name: 'Kirim tiket', exact: true }).click();
+    const submitted = await submission;
+    expect(submitted.status()).toBe(201);
+    const submittedTicket = await submitted.json() as { id: string };
+    await expect(office!.getByText('CONTOH Departemen Office E2E', { exact: false })).toBeVisible();
+    const privateLink = await office!.getByRole('img', { name: 'Bukti tiket' }).getAttribute('src');
+    expect(privateLink).toBeTruthy();
+
+    await login(peer!, users[1]!.id, false, users[1]!.password);
+    await expect(peer!.getByText('Belum ada tiket pada daftar ini.')).toBeVisible();
+    expect((await peer!.request.get(`/api/v1/tickets/${submittedTicket.id}`)).status()).toBe(404);
+    expect((await peer!.request.get(privateLink!)).status()).toBe(404);
+
+    await login(supervisor!, 'it-supervisor');
+    await supervisor!.getByRole('button', { name: 'CONTOH Printer Office E2E', exact: true }).click();
+    await supervisor!.getByRole('button', { name: 'Tugaskan', exact: true }).click();
+    await supervisor!.getByRole('combobox', { name: 'Agent IT', exact: true }).selectOption('agent');
+    await supervisor!.getByRole('dialog').getByRole('button', { name: 'Tugaskan', exact: true }).click();
+    await expect(supervisor!.getByText('P3 · Ditugaskan', { exact: true })).toBeVisible();
+
+    await login(agent!, 'agent');
+    await agent!.getByRole('button', { name: 'CONTOH Printer Office E2E', exact: true }).click();
+    await agent!.getByRole('button', { name: 'Mulai proses', exact: true }).click();
+    await agent!.getByRole('dialog').getByRole('button', { name: 'Mulai proses', exact: true }).click();
+    await resolveOffice('CONTOH restart printer');
+    await openTicket(office!);
+    await office!.getByRole('button', { name: 'Masalah belum beres', exact: true }).click();
+    const dialog = office!.getByRole('dialog');
+    await expect(dialog.getByLabel('Alasan')).toHaveJSProperty('required', true);
+    await dialog.getByLabel('Alasan').fill('CONTOH hasil cetak masih kosong');
+    await dialog.getByRole('button', { name: 'Masalah belum beres', exact: true }).click();
+    await expect(office!.getByText('P3 · Diproses', { exact: true })).toBeVisible();
+    await openTicket(agent!);
+    await resolveOffice('CONTOH ganti toner dan cetak uji');
+    await openTicket(office!);
+    await expect(office!.getByText('P3 · Selesai', { exact: true })).toBeVisible();
+    await office!.getByRole('button', { name: 'Konfirmasi selesai', exact: true }).click();
+    await expect(office!.getByRole('dialog').getByLabel('PIN SO')).toHaveCount(0);
+    await office!.getByRole('dialog').getByRole('button', { name: 'Konfirmasi selesai', exact: true }).click();
+    await expect(office!.getByText('P3 · Ditutup', { exact: true })).toBeVisible();
+    await capture(office!, 'tiket-office', info);
+
+    async function resolveOffice(solution: string) {
+      await agent!.getByRole('button', { name: 'Selesaikan', exact: true }).click();
+      await agent!.getByLabel('Solusi', { exact: true }).fill(solution);
+      await agent!.getByRole('dialog').getByRole('button', { name: 'Selesaikan', exact: true }).click();
+      await expect(agent!.getByText('P3 · Selesai', { exact: true })).toBeVisible();
+    }
+    async function openTicket(page: Page) {
+      await page.getByRole('button', { name: 'Tiket', exact: true }).click();
+      await page.getByRole('button', { name: /CONTOH Printer Office E2E/ }).click();
+    }
+  } finally { await Promise.all(contexts.map(context => context.close())); }
 });

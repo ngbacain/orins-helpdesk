@@ -32,7 +32,7 @@ export function syntheticCredentials() {
   };
 }
 
-export async function fixture(credentials = syntheticCredentials()) {
+export function emptyDatabase() {
   const client = new PGlite();
   const drizzleDb = drizzle(client);
   const db: Database = {
@@ -40,6 +40,11 @@ export async function fixture(credentials = syntheticCredentials()) {
     transaction: work => drizzleDb.transaction(work),
     close: () => client.close(),
   };
+  return { db, client };
+}
+
+export async function fixture(credentials = syntheticCredentials()) {
+  const { db, client } = emptyDatabase();
   await migrate(db);
   await seed(db, credentials.password, credentials.crewPin, credentials.soPin);
   return { db, credentials, client };

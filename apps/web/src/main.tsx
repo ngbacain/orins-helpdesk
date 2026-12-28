@@ -293,6 +293,7 @@ function TicketView({ id, viewer, warning, onDone }: { id: string; viewer: Viewe
     <section className="panel">
       <div className="section-title"><small>{ticket.number}</small><span className="chip">P{ticket.priority} · {statusLabels[ticket.status]}</span></div>
       <h1>{ticket.title}</h1><p>{ticket.description}</p>
+      {ticket.department_name && <p><strong>Departemen </strong>{ticket.department_name}</p>}
       {(warning || notice) && <p className="notice" role="status">{warning ? 'Nomor transaksi juga digunakan pada pengajuan lain.' : notice}</p>}
       {ticket.solution && <p><strong>Solusi </strong>{ticket.solution}</p>}
       {posSummary && <details open><summary>Ringkasan POS</summary><pre>{posSummary}</pre>
@@ -365,10 +366,10 @@ const adminExamples: Record<string, object> = {
   outlets: { id: 'contoh-outlet', name: 'CONTOH Outlet', areaId: 'contoh-area' },
   departments: { id: 'contoh-dept', name: 'CONTOH Departemen' },
   teams: { id: 'contoh-tim', name: 'CONTOH Tim' },
-  accounts: { id: 'contoh-akun', email: 'akun@contoh.invalid', displayName: 'CONTOH Akun', role: 'sa', areas: ['contoh-area'] },
+  accounts: { id: 'contoh-akun-office', email: 'office@contoh.invalid', displayName: 'CONTOH Karyawan Office', role: 'office', departmentId: 'contoh-dept' },
   'outlet-identities': { id: 'contoh-identitas', displayName: 'CONTOH Identitas' },
   'outlet-roles': { identityId: 'contoh-identitas', outletId: 'contoh-outlet', role: 'so' },
-  categories: { id: 'contoh-kategori', name: 'CONTOH Kategori', kind: 'incident', teamId: 'contoh-tim', priority: 3, photoRequired: true },
+  categories: { id: 'contoh-kategori', name: 'CONTOH IT Office', kind: 'incident', audience: 'office', teamId: 'contoh-tim', priority: 3, photoRequired: true },
   'category-area-routes': { categoryId: 'contoh-kategori', areaId: 'contoh-area', teamId: 'contoh-tim' },
   'approval-routes': { areaId: 'contoh-area', primaryId: 'contoh-akun', substituteId: null, escalationId: null },
   'approval-policy': { label: 'CONTOH', reminder: 30, escalation: 60, substitute: 120, repeat: 120, email: true },

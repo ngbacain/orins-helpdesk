@@ -123,6 +123,9 @@ export function TicketForm({ viewer, edit, onDone }: {
         {(edit?.outlet_name || viewer.role === 'outlet') && <label>Nama outlet
           <input value={edit?.outlet_name ?? outlets.find(outlet => outlet.id === viewer.outlet_id)?.name ?? ''} readOnly />
         </label>}
+        {viewer.role === 'office' && <label>Departemen
+          <input value={viewer.department_name ?? ''} readOnly />
+        </label>}
         {slots.map(slot => <label key={slot}>{fileLabels[slot]}
           <input name={slot} type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
             required={Boolean((slot !== 'photo' || category?.photo_required) && !existing(slot).length)} />

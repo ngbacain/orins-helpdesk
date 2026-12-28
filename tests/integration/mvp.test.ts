@@ -10,7 +10,7 @@ import { diskStorage } from '../../apps/api/storage.js';
 import { deliverDue, processDue } from '../../apps/worker/jobs.js';
 import { expireEvidence } from '../../apps/worker/retention.js';
 import { migrate, one } from '../../db/database.js';
-import { fixture, png } from '../support/fixture.js';
+import { emptyDatabase, fixture, png, syntheticCredentials } from '../support/fixture.js';
 
 let app: FastifyInstance;
 let env: Awaited<ReturnType<typeof fixture>>;
@@ -32,8 +32,8 @@ async function request(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path
     headers: { ...(cookie ? { cookie } : {}), ...(key ? { 'idempotency-key': key } : {}) } });
 }
 const expectCode = (result: { statusCode: number; body: string }, code: number) => expect(result.statusCode, result.body).toBe(code);
-async function login(id: string, identify?: string) {
-  const response = await request('POST', '/auth/login', undefined, { email: id + '@contoh.invalid', password: env.credentials.password });
+async function login(id: string, identify?: string, password = env.credentials.password) {
+  const response = await request('POST', '/auth/login', undefined, { email: id + '@contoh.invalid', password });
   expectCode(response, 200);
   const cookie = response.cookies[0]!;
   const value = cookie.name + '=' + cookie.value;
@@ -63,7 +63,85 @@ const voidForm = (number: string, channel: string) => ({ categoryId: 'pos-void',
 const transition = (cookie: string, id: string, action: string, version: number, more: object = {}) =>
   request('POST', `/tickets/${id}/transitions`, cookie, { action, version, ...more });
 
+it('menolak baseline bigint pada database legacy dan menjaga baris yang sudah ada', async () => {
+  const { db } = emptyDatabase();
+  try {
+    await db.execute(sql`CREATE TABLE schema_migrations (name text PRIMARY KEY)`);
+    await db.execute(sql`INSERT INTO schema_migrations VALUES ('0001_mvp.sql')`);
+    await db.execute(sql`CREATE TABLE departments (id text PRIMARY KEY, name text NOT NULL)`);
+    await db.execute(sql`INSERT INTO departments VALUES ('legacy','CONTOH Departemen lama')`);
+    await expect(migrate(db)).rejects.toThrow('database lama tidak diubah');
+    expect(await one(db, sql`SELECT id,name FROM departments`)).toEqual({ id: 'legacy', name: 'CONTOH Departemen lama' });
+    expect(await one(db, sql`SELECT name FROM schema_migrations`)).toEqual({ name: '0001_mvp.sql' });
+  } finally { await db.close(); }
+});
+
+it('menolak database yang memiliki tabel di skema lain', async () => {
+  const { db } = emptyDatabase();
+  try {
+    await db.execute(sql`CREATE SCHEMA legacy_space`);
+    await db.execute(sql`CREATE TABLE legacy_space.department (code text PRIMARY KEY)`);
+    await db.execute(sql`INSERT INTO legacy_space.department VALUES ('CONTOH')`);
+    await expect(migrate(db)).rejects.toThrow('database kosong');
+    expect(await one(db, sql`SELECT code FROM legacy_space.department`)).toEqual({ code: 'CONTOH' });
+    expect(await one(db, sql`SELECT to_regclass('public.schema_migrations') AS marker`)).toEqual({ marker: null });
+  } finally { await db.close(); }
+});
+
 describe('MVP dengan PostgreSQL tertanam', () => {
+  it('memprovisikan akun office melalui admin dan menolak akses rekan satu departemen', async () => {
+    const admin = await login('admin');
+    const detail = { id: 'office-mvp-test', name: 'CONTOH Departemen Office' };
+    expectCode(await request('PUT', '/admin/departments', admin, detail), 200);
+    const employees = ['office-owner-test', 'office-peer-test'].map(id => ({
+      id, email: id + '@contoh.invalid', displayName: 'CONTOH ' + id, role: 'office',
+      departmentId: detail.id, password: syntheticCredentials().password,
+    }));
+    for (const employee of employees) expectCode(await request('PUT', '/admin/accounts', admin, employee), 200);
+    const owner = await login(employees[0]!.id, undefined, employees[0]!.password);
+    const peer = await login(employees[1]!.id, undefined, employees[1]!.password);
+    const profile = await request('GET', '/me', owner);
+    expect(profile.json()).toMatchObject({ department_id: detail.id, department_name: detail.name });
+    expect((await request('GET', '/departments', owner)).json()).toEqual([detail]);
+    expect((await request('GET', '/categories', owner)).json().map((item: { id: string }) => item.id).sort())
+      .toEqual(['office-incident', 'office-request']);
+    expectCode(await request('PUT', '/admin/accounts', peer, employees[0]), 403);
+    expectCode(await request('POST', '/tickets', owner, basic, randomUUID()), 403);
+    expectCode(await request('POST', '/tickets', owner, { ...basic, categoryId: 'office-incident', outletId: 'outlet-a' }, randomUUID()), 403);
+
+    const uploaded = await upload(owner, undefined, 'photo');
+    expectCode(uploaded.result, 201);
+    const file = uploaded.result.json().id;
+    const submitted = await request('POST', '/tickets', owner,
+      { ...basic, categoryId: 'office-incident', departmentId: 'office', draftId: uploaded.draftId, attachmentIds: [file] }, randomUUID());
+    expectCode(submitted, 201);
+    const id = submitted.json().id;
+    const ownDetail = await request('GET', '/tickets/' + id, owner);
+    expectCode(ownDetail, 200);
+    expect(ownDetail.json()).toMatchObject({ department_id: detail.id, department_name: detail.name, outlet_id: null });
+    expect((await request('GET', '/tickets', peer)).json().items).toEqual([]);
+    expectCode(await request('GET', '/tickets/' + id, peer), 404);
+    expectCode(await request('GET', '/attachments/' + file + '/content', peer), 404);
+    expectCode(await request('GET', '/attachments/' + file + '/content', owner), 200);
+
+    const otherTicket = await request('POST', '/tickets', peer, { ...basic, categoryId: 'office-incident' }, randomUUID());
+    expectCode(otherTicket, 201);
+    await expect(env.db.execute(sql`INSERT INTO revision_evidence (ticket_id,revision,attachment_id)
+      VALUES (${otherTicket.json().id}::uuid,1,${file}::uuid)`)).rejects.toMatchObject({ cause: { code: '23503' } });
+    await expect(env.db.execute(sql`UPDATE tickets SET revision=99 WHERE public_id=${id}::uuid`))
+      .rejects.toMatchObject({ cause: { code: '23503' } });
+    await expect(env.db.execute(sql`UPDATE tickets SET outlet_id='outlet-a' WHERE public_id=${id}::uuid`))
+      .rejects.toMatchObject({ cause: { code: '23514' } });
+    await expect(env.db.execute(sql`DELETE FROM departments WHERE public_id=${detail.id}`))
+      .rejects.toMatchObject({ cause: { code: '23503' } });
+    await expect(env.db.execute(sql`DELETE FROM ticket_events WHERE ticket_id=${id}::uuid`))
+      .rejects.toMatchObject({ cause: { code: 'P0001' } });
+    await expect(env.db.execute(sql`TRUNCATE ticket_events`)).rejects.toMatchObject({ cause: { code: 'P0001' } });
+    expect(await one(env.db, sql`SELECT data_type,is_identity FROM information_schema.columns
+      WHERE table_name='tickets' AND column_name='id' AND table_schema=current_schema()`))
+      .toEqual({ data_type: 'bigint', is_identity: 'YES' });
+  });
+
   it('menahan akses sebelum PIN crew, memenuhi retry serentak, dan membatasi akses per outlet', async () => {
     const portal = await login('outlet-a');
     expectCode(await request('GET', '/tickets', portal), 403);
