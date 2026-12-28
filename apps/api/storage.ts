@@ -1,5 +1,5 @@
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { ensure } from './errors.js';
 
@@ -52,7 +52,21 @@ export function createStorage(): EvidenceStorage {
       },
     };
   }
-  if (process.env.NODE_ENV === 'production') throw new Error('Konfigurasi penyimpanan produksi diperlukan');
+  if (process.env.NODE_ENV === 'production') {
+    const uploads = process.env.UPLOAD_DIRECTORY;
+    const backup = process.env.OFFSITE_BACKUP_DIRECTORY;
+    if (process.env.STORAGE_DRIVER !== 'local' || !uploads || !backup || !isAbsolute(uploads) || !isAbsolute(backup)) {
+      throw new Error('Disk produksi memerlukan STORAGE_DRIVER=local, UPLOAD_DIRECTORY absolut, dan OFFSITE_BACKUP_DIRECTORY');
+    }
+    const inside = (parent: string, child: string) => {
+      const path = relative(parent, child);
+      return !path || (!path.startsWith('..') && !isAbsolute(path));
+    };
+    if (inside(uploads, backup) || inside(backup, uploads) || inside(resolve('dist/web'), uploads)) {
+      throw new Error('Pisahkan folder bukti privat, direktori backup, dan web root');
+    }
+    return diskStorage(uploads);
+  }
   if (process.env.STORAGE_DRIVER && process.env.STORAGE_DRIVER !== 'local') throw new Error('STORAGE_DRIVER tidak dikenal');
   return diskStorage(process.env.UPLOAD_DIRECTORY || 'uploads');
 }

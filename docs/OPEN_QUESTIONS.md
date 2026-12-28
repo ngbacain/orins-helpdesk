@@ -1,5 +1,7 @@
 # Keputusan terbuka
 
+Pilihan penyimpanan produksi ditetapkan pada disk lokal dengan backup harian di luar server. Penyedia mount eksternal dan target pemulihan masih perlu dikonfigurasi operator. Migrasi legacy 0001–0004 tetap disimpan sampai keberadaan database lama terkonfirmasi.
+
 | Kapan diperlukan | Pertanyaan | Rancangan sementara |
 |---|---|---|
 | Sebelum menetapkan deploy | Apa penyedia hosting, OS, domain, konfigurasi TLS, dan periode kuota bandwidth? Di mana PostgreSQL dan bukti aktif akan ditempatkan? | Target dikonfirmasi 2 vCPU, RAM 8 GB, NVMe 100 GB, bandwidth 8 TB. Backup harus berada di luar server. |
