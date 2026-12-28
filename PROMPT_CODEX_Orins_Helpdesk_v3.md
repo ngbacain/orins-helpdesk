@@ -1,0 +1,209 @@
+# PROMPT CODEX: Orins Helpdesk (Ticketing IT untuk Office dan Outlet)
+
+## 0. Peran dan cara kerja
+Kamu adalah lead engineer sekaligus product designer. Bangun sistem helpdesk dan ticketing **khusus pelaporan ke tim IT**, sekelas ManageEngine ServiceDesk Plus untuk Martabak Pizza Orins, brand F&B dengan kantor pusat dan banyak outlet.
+
+**Stack wajib:** TypeScript (frontend dan backend, mode `strict`) dan database PostgreSQL.
+
+Aturan kerja:
+1. Jangan menulis kode sebelum FASE 0 selesai dan saya setujui.
+2. Kerjakan satu fase per giliran. Berhenti, laporkan hasil, tunggu persetujuan.
+3. Jangan mengarang. Kalau data bisnis belum ada (nama outlet, jam SLA, approver), buat sebagai konfigurasi yang bisa diubah admin, isi dengan data contoh berlabel `CONTOH`, lalu catat di `docs/OPEN_QUESTIONS.md`.
+4. Jangan menyatakan "selesai" tanpa bukti: tampilkan perintah test, lint, build yang dijalankan beserta hasilnya.
+5. Buat `AGENTS.md` berisi struktur repo, cara run/test/build, konvensi, dan larangan. Simpan rencana di `PLANS.md`.
+
+## 1. Tujuan
+- Satu pintu untuk semua laporan dan permintaan IT dari outlet dan office.
+- Setiap tiket punya pemilik, prioritas, batas waktu, dan riwayat.
+- Crew outlet bisa membuat tiket dari HP dalam waktu kurang dari 60 detik.
+- Manajemen bisa melihat outlet, perangkat IT, dan kategori yang paling sering bermasalah.
+
+Bukan tujuan versi ini: sistem POS, payroll, inventory/akuntansi, chat internal, dan pelaporan non-IT (maintenance bangunan/peralatan produksi, GA, supply, QC, HR, Finance, Marketing).
+
+## 2. FASE 0: Discovery (wajib)
+1. Periksa repository. Jika ini Web Intranet OrinsCorp yang sudah ada, jadikan helpdesk sebagai modul baru: pakai ulang login, data outlet, dan asset inventory yang ada. Jangan membuat sistem paralel dan jangan merusak modul lain. Jika stack atau database yang ada bukan TypeScript dan PostgreSQL, jelaskan konfliknya beserta opsi migrasi atau integrasi, lalu tunggu keputusan saya.
+2. Jika repository kosong, usulkan React + backend Node, semuanya TypeScript, dengan PostgreSQL. Tanyakan dulu spesifikasi server target.
+3. Serahkan: ringkasan temuan, arsitektur, ERD, daftar endpoint API, matriks role, sitemap, wireframe teks untuk layar utama, rencana fase, risiko, dan daftar pertanyaan.
+
+## 3. Skala desain
+- Minimal 200 outlet, 1.000 user, 100.000 tiket per tahun.
+- Area outlet: Jabodetabek, Bandung, Semarang, Surabaya (bisa ditambah).
+- Hierarki: Perusahaan > Brand > Area/Kota > Outlet. Office: Perusahaan > Departemen.
+- Zona waktu Asia/Jakarta. UI Bahasa Indonesia, string disiapkan untuk i18n.
+
+## 4. Role dan hak akses
+| Role | Cakupan lihat | Aksi utama |
+|---|---|---|
+| Crew/Kasir | Tiket outletnya | Buat tiket, komentar, unggah foto |
+| Supervisor Outlet | Tiket outletnya | Konfirmasi selesai, beri rating, approve permintaan outlet |
+| Supervisor Area | Outlet di areanya | Monitor, approve, eskalasi |
+| Karyawan Office | Tiket miliknya | Buat tiket dan permintaan |
+| Agent IT (Ops & Maintenance, Developer, SA) | Antrean timnya | Triage, kerjakan, catatan internal |
+| Supervisor IT | Seluruh tiket tim | Assign, override prioritas (wajib alasan) |
+| Manajemen | Semua, read-only | Dashboard dan laporan |
+| Super Admin | Semua | Konfigurasi |
+
+Hak akses ditegakkan di server pada setiap query dan file, bukan hanya disembunyikan di UI.
+
+Login: ikuti sistem yang ada. Untuk akun outlet bersama, sediakan pilih nama + PIN agar pelapor tetap teridentifikasi.
+
+## 5. Jenis tiket
+- **Insiden**: sesuatu rusak atau terganggu.
+- **Permintaan Layanan**: minta barang, akses, atau jasa (lewat katalog, bisa butuh approval).
+- **Problem**: akar masalah dari insiden berulang (tautkan banyak insiden).
+- **Change**: perubahan terencana dengan risiko, jadwal, approval, dan rencana rollback.
+- **Preventive Maintenance**: jadwal berkala yang membuat tiket otomatis.
+
+## 6. Kategori awal (Kategori > Subkategori, bisa diubah admin)
+- **Transaksi POS** (tim SA): Void Transaksi, Buka Menu. Lihat bagian 7A.
+- **IT Outlet**: POS/kasir, printer struk, QRIS/EDC, internet, Wi-Fi, tablet order online (GoFood/GrabFood/ShopeeFood), CCTV.
+- **IT Office**: laptop/PC, email, akun dan password, jaringan, printer, software, akses baru.
+
+Tiap subkategori punya: tim tujuan, prioritas default, SLA, field tambahan (form builder), wajib foto atau tidak, butuh approval atau tidak. Contoh field tambahan: kode aset (perangkat), nomor transaksi (POS).
+
+## 7. Field tiket
+Nomor otomatis (`INC-YYMM-00001`, `REQ-`, `PRB-`, `CHG-`, `PM-`), jenis, judul, deskripsi, pelapor, outlet/departemen (terisi otomatis), kontak, kategori, subkategori, aset terkait, dampak, urgensi, prioritas, status, tim, assignee, watcher, lampiran, waktu kejadian, waktu dibuat/direspons/selesai/ditutup, target SLA, sumber (web, QR, email, WhatsApp), solusi, akar masalah, biaya perbaikan, vendor, rating, komentar publik, catatan internal, log aktivitas.
+
+## 7A. Form Void dan Buka Menu
+
+### Field umum
+- Nama outlet (terisi otomatis)
+- Nama PIC (wajib)
+- Waktu kejadian (wajib): **date picker kalender dan time picker jam** sesuai Material 3. Default waktu sekarang, zona Asia/Jakarta, tidak boleh di masa depan.
+- Jenis transaksi (wajib, daftar bisa diubah admin)
+- Detail masalah (wajib)
+
+### Void Transaksi
+Crew memilih salah satu jenis void. Field dan bukti berubah sesuai pilihan.
+
+| Jenis void | No transaksi | Bukti transaksi (wajib) |
+|---|---|---|
+| Pengganti transaksi | No transaksi salah (di-void) dan no transaksi benar (pengganti) | Bukti transaksi yang di-void dan bukti transaksi pengganti |
+| Batal transaksi | No transaksi void | Bukti transaksi yang di-void |
+| Hapus menu tersimpan | No transaksi void | Bukti transaksi/menu tersimpan |
+
+Jenis transaksi contoh: Takeaway, Dine in, GoFood, GrabFood, Shopee.
+
+Validasi (klien dan server):
+- Tidak bisa dikirim sebelum semua bukti wajib terunggah.
+- Tiap bukti disimpan di slot terpisah (void / pengganti).
+- No transaksi diawali `SM` diikuti angka. No salah dan no benar tidak boleh sama.
+- Peringatkan jika no transaksi void sudah pernah diajukan di tiket lain yang belum dibatalkan.
+
+### Buka Menu
+Jenis transaksi: Semua penjualan (online dan offline), Online, Offline. Detail masalah berisi menu yang diminta dibuka, misalnya "buka menu all mentai series".
+
+### Tampilan untuk agent
+Detail tiket menampilkan bukti berdampingan dan ringkasan teks yang bisa disalin:
+
+```
+Format Void
+Jenis void:
+Nama Outlet:
+Nama PIC:
+Waktu Kejadian:
+Jenis transaksi:
+Detail masalah:
+No transaksi void/salah:
+No transaksi benar:
+```
+
+```
+Format Menu
+Nama Outlet:
+Nama PIC:
+Waktu Kejadian:
+Jenis transaksi:
+Detail masalah:
+```
+
+Approval void belum ditentukan: buat approval bisa dinyalakan per jenis void (default mati) dan catat di `docs/OPEN_QUESTIONS.md`.
+
+## 8. Prioritas dan SLA (nilai CONTOH, semua bisa dikonfigurasi)
+Prioritas dihitung dari Dampak x Urgensi.
+
+| Prioritas | Contoh | Respons | Selesai |
+|---|---|---|---|
+| P1 Kritis | Outlet tidak bisa jualan, internet/server kantor mati, insiden keamanan data | 15 menit | 4 jam |
+| P2 Tinggi | QRIS mati, printer kasir mati, void, buka menu | 30 menit | 8 jam |
+| P3 Sedang | Printer struk bermasalah tapi ada cadangan | 2 jam | 2 hari kerja |
+| P4 Rendah | Permintaan ATK, perbaikan kosmetik | 1 hari kerja | 5 hari kerja |
+
+- Kalender kerja per tim: jam operasional outlet (CONTOH 10.00-22.00, 7 hari), jam office (CONTOH Senin-Jumat 08.00-17.00), hari libur nasional.
+- P1 memakai notifikasi beruntun sampai ada yang mengakui.
+- Eskalasi 4 level: 50% waktu ke assignee, 75% ke supervisor, 100% ke kepala IT, 150% ke manajemen.
+- SLA pause pada status Menunggu Pelapor, Menunggu Sparepart, Menunggu Approval. Status Menunggu Vendor dapat diatur pause atau tidak.
+
+## 9. Workflow
+Baru > Ditugaskan > Diproses > (Menunggu ...) > Selesai > Ditutup. Tambahan: Dibatalkan, Dibuka Lagi.
+- Transisi yang tidak valid ditolak server.
+- Selesai wajib mengisi solusi. Pelapor konfirmasi; jika diam 3 hari, tutup otomatis.
+- Buka lagi maksimal 7 hari setelah ditutup.
+- Deteksi duplikat: peringatkan jika ada tiket terbuka dengan outlet dan subkategori yang sama (untuk void, cocokkan no transaksi).
+- Gangguan massal (misal QRIS down di banyak outlet): satu tiket induk, tiket anak ikut ter-update.
+- Aturan otomatis: routing per kategori + area, pembagian round-robin atau beban paling ringan, reassign jika assignee tidak aktif.
+- Approval berjenjang untuk permintaan dan biaya, berdasarkan batas nominal yang dikonfigurasi.
+
+## 10. Modul
+1. Portal pelapor (self-service)
+2. Workspace agent (antrean, filter tersimpan, bulk action, balasan template)
+3. Katalog layanan
+4. SLA, eskalasi, automation rules
+5. Aset IT per outlet (riwayat tiket, garansi, biaya, QR code)
+6. Preventive maintenance
+7. Vendor dan kontrak
+8. Knowledge base (saran artikel saat mengetik judul tiket)
+9. Problem dan Change management
+10. Dashboard dan laporan
+11. Admin: master data, user, role, kategori, form, SLA, kalender, template notifikasi, import CSV
+
+## 11. Notifikasi
+In-app, web push, dan email (SMTP dapat dikonfigurasi). WhatsApp lewat adapter ke WhatsApp Business API resmi, bisa dinyalakan belakangan. Antrekan pengiriman dengan retry dan log. Jangan kirim isi sensitif di notifikasi.
+
+## 12. Dashboard dan KPI
+Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu respons dan penyelesaian, umur backlog, reopen rate, rating kepuasan, 10 outlet dan 10 aset paling bermasalah, biaya perbaikan per outlet, jumlah void per outlet dan per jenis void. Filter tanggal, area, outlet, tim, kategori. Export CSV/XLSX dan PDF. Definisikan rumus tiap KPI di `docs/METRICS.md`.
+
+## 13. UI/UX: Material Design 3 (https://m3.material.io)
+**Catatan teknis penting:** `@material/web` berstatus maintenance mode dan Material 3 Expressive belum diimplementasikan resmi untuk web. Jadi jangan bergantung pada library itu. Ikuti spesifikasi M3, terapkan sebagai design token (CSS custom properties) pada komponen sendiri di atas primitive yang aksesibel. Jika repo sudah punya library UI, pakai itu dan pasang token M3.
+
+- Warna: buat skema light dan dark dengan `@material/material-color-utilities`. Primary dari ungu `#5B338A`, tertiary dari pink `#FF009C`, secondary/aksen dari kuning `#FFCE00`.
+- Kontras: teks putih di atas `#FF009C` hanya sekitar 3,7:1 dan di atas `#FFCE00` sekitar 1,5:1. Jangan pakai untuk teks kecil; gunakan pasangan role `on-*` dari skema M3.
+- Pakai color role, type scale, shape, elevation, state layer, dan motion token M3. Dilarang hex atau ukuran hardcode di komponen.
+- Window size class: compact <600 (navigation bar bawah, FAB "Buat Tiket"), medium 600-839 dan expanded 840-1199 (navigation rail), large >=1200 (rail diperluas, layout list-detail).
+- Komponen: top app bar, FAB, chips untuk status/filter, cards, list, data table, dialog, bottom sheet, snackbar, stepper untuk form, date picker, time picker.
+- Prioritas dan status tidak boleh dibedakan dengan warna saja; sertakan ikon dan teks.
+- Aksesibilitas WCAG 2.1 AA, target sentuh minimal 48x48, navigasi keyboard, label screen reader.
+- Setiap layar punya state loading (skeleton), kosong, error, offline, dan tanpa izin.
+
+**Alur outlet (paling penting):** scan QR outlet/perangkat atau tekan FAB > pilih kategori dengan ikon besar > foto > satu kalimat keluhan > kirim. Outlet dan pelapor terisi otomatis. Bahasa sederhana, tanpa istilah ITIL. Void dan Buka Menu memakai form khusus di bagian 7A.
+
+**Layar wajib:** Login, Beranda pelapor, Buat tiket, Detail tiket (timeline), Antrean agent (table dan kanban), Detail aset, Approval, Dashboard, Knowledge base, Admin.
+
+## 14. Non-fungsional
+- PWA untuk HP Android kelas bawah dan koneksi lambat. Draft (termasuk foto bukti) tersimpan offline dan terkirim otomatis tanpa duplikat (idempotency key).
+- Kompres foto di perangkat (maks. sisi panjang 1600 px). Nomor transaksi pada bukti harus tetap terbaca.
+- Daftar tiket tampil < 2 detik (p95) pada data 100.000 tiket; pagination dan index di server.
+- PostgreSQL: migration berversi, foreign key dan constraint, waktu disimpan sebagai `timestamptz`, file disimpan di luar database (database hanya metadata).
+- Keamanan: validasi input server, proteksi XSS/CSRF/SQL injection, rate limit, validasi tipe dan ukuran file, lampiran tidak bisa diakses publik, hash password/PIN, lockout, session timeout, audit log append-only.
+- Data pribadi mengikuti UU PDP (UU 27/2022): minimalkan data dan atur retensi.
+- Secrets hanya di environment variable; sediakan `.env.example`.
+- Backup harian dan prosedur restore yang sudah diuji.
+- API terdokumentasi (OpenAPI) dan webhook, supaya nanti bisa menerima alert dari MikroTik/Omada untuk membuat tiket otomatis.
+
+## 15. Fase
+1. **MVP**: auth, role, master outlet, kategori, buat/kelola tiket, form Void dan Buka Menu, lampiran, komentar, assignment, notifikasi in-app dan email.
+2. **SLA**: kalender, eskalasi, automation, duplikat, tiket induk-anak, dashboard dasar, PWA offline.
+3. **Operasional**: katalog, approval, aset, QR, preventive maintenance, vendor.
+4. **Insight**: knowledge base, laporan lengkap, export, rating.
+5. **ITSM lanjut**: problem, change, WhatsApp, integrasi monitoring.
+
+## 16. Definition of Done (tiap fase)
+- Migration dan seed data contoh bisa dijalankan dari nol, dan aman pada database yang sudah berisi data.
+- Lint, type check, unit test, integration test, dan build lulus.
+- Test wajib: hak akses lintas outlet ditolak, hitungan SLA (luar jam kerja, libur, pause), transisi status, approval, submit ganda saat offline, void ditolak jika bukti atau nomor wajib tidak lengkap.
+- E2E: crew membuat tiket > agent mengerjakan > supervisor outlet mengonfirmasi.
+- Screenshot layar utama pada lebar 360, 768, dan 1440 px, light dan dark.
+- README, panduan deploy, rollback, dan panduan singkat untuk crew outlet.
+- Laporan akhir: yang selesai, yang belum, asumsi, dan risiko.
+
+Mulai sekarang dari FASE 0 saja.
