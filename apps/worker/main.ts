@@ -27,8 +27,9 @@ try {
       await processDue(db);
       const failures = await expireEvidence(db, storage, process.env.PURGE_EXPIRED_EVIDENCE === 'true');
       if (failures) console.error(`Pembersihan bukti yang tertunda: ${failures}`);
-      if (smtp && from) await deliverDue(db, async (email, message, id) => {
-        await smtp.sendMail({ from, to: email, subject: 'Notifikasi Orins Helpdesk', text: message,
+      if (smtp && from) await deliverDue(db, async (email, message, id, ticket) => {
+        const link = new URL('/tickets/' + ticket, process.env.PUBLIC_ORIGIN || 'http://127.0.0.1:3000');
+        await smtp.sendMail({ from, to: email, subject: 'Notifikasi Orins Helpdesk', text: `${message}\n\nMasuk untuk melihat tiket\n${link.href}`,
           messageId: `<${id}@orins-helpdesk>` });
       });
     } catch {

@@ -46,9 +46,15 @@ export function fileRoutes(app: FastifyInstance, db: Database, storage: Evidence
     if (ticket) ensure(ticket.status === 'needs_correction' && canCorrect(actor, ticket), 403, 'Draft koreksi tidak diizinkan');
     const scope = await canSubmit(db, actor, ticket?.outlet_id ?? body.outletId);
     const id = randomUUID();
-    await db.execute(sql`INSERT INTO ticket_drafts (public_id,account_id,actor_key,outlet_id,ticket_id,ticket_version,expires_at)
-      VALUES (${id}::uuid,${actor.id},${actorKey(actor)},${scope.outlet},${ticket?.id ?? null}::uuid,
-        ${ticket?.version ?? null},now()+interval '24 hours')`);
+    await db.transaction(async tx => {
+      await tx.execute(sql`SELECT 1 FROM accounts WHERE public_id=${actor.id} FOR UPDATE`);
+      const present = await one<{ count: number }>(tx, sql`SELECT count(*)::int AS count FROM ticket_drafts
+        WHERE actor_key=${actorKey(actor)} AND expires_at>now()`);
+      ensure((present?.count ?? 0) < 5, 429, 'Batas lima draf aktif tercapai');
+      await tx.execute(sql`INSERT INTO ticket_drafts (public_id,account_id,actor_key,outlet_id,ticket_id,ticket_version,expires_at)
+        VALUES (${id}::uuid,${actor.id},${actorKey(actor)},${scope.outlet},${ticket?.id ?? null}::uuid,
+          ${ticket?.version ?? null},now()+interval '24 hours')`);
+    });
     reply.code(201);
     return { id };
   });

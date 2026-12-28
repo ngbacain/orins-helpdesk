@@ -7,7 +7,7 @@ import { idSchema, priorityFor, resubmitInput, statuses, ticketInput, transition
 import { actorKey, consumeSo, currentActor, internalActor } from './auth.js';
 import { ensure } from './errors.js';
 import { audit, canCorrect, canSubmit, categoryFor, duplicateVoid, getTicket, getWorkflow, idempotent, initialStatus,
-  notify, recordRevision, ticketColumns, ticketScope, validateDraft, validateFields, type Ticket } from './ticket-data.js';
+  notify, notifyTeam, notifyTicketReporter, recordRevision, ticketColumns, ticketScope, validateDraft, validateFields, type Ticket } from './ticket-data.js';
 import { activeStatuses, isPos, nextStatus, validateTicket } from './ticket-domain.js';
 
 const idParams = z.object({ id: uid });
@@ -28,6 +28,8 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
   app.get('/tickets', async request => {
     const actor = await currentActor(db, request);
     const query = z.object({ status: z.enum(statuses).optional(), before: z.string().max(70).optional(),
+      q: z.string().trim().max(100).optional(), outletId: idSchema.optional(),
+      assignment: z.enum(['mine', 'unassigned']).optional(),
       limit: z.coerce.number().int().min(1).max(100).default(30) }).parse(request.query);
     let cursor: { at: string; id: string } | undefined;
     if (query.before) {
@@ -36,11 +38,20 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
     }
     const tickets = await rows<Ticket & { cursor_time: string; outlet_name: string | null; category_name: string }>(db,
       sql`SELECT ${ticketColumns},to_char(t.created_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US') || '+00' AS cursor_time,
-        o.name AS outlet_name,d.name AS department_name,c.name AS category_name FROM tickets t
+        o.name AS outlet_name,d.name AS department_name,c.name AS category_name,a.display_name AS assignee_name FROM tickets t
         LEFT JOIN outlets o ON o.public_id=t.outlet_id LEFT JOIN departments d ON d.public_id=t.department_id
         JOIN categories c ON c.public_id=t.category_id
+        LEFT JOIN accounts a ON a.public_id=t.assignee_id
         WHERE ${ticketScope(actor)}
         ${query.status ? sql`AND t.status=${query.status}` : sql``}
+        ${query.outletId ? sql`AND t.outlet_id=${query.outletId}` : sql``}
+        ${query.assignment === 'mine' ? sql`AND t.assignee_id=${actor.id}` :
+      query.assignment === 'unassigned' ? sql`AND t.assignee_id IS NULL` : sql``}
+        ${query.q ? sql`AND (
+          strpos(lower(t.number),lower(${query.q}::text))>0 OR strpos(lower(o.name),lower(${query.q}::text))>0
+          OR EXISTS (SELECT 1 FROM ticket_revisions r WHERE r.ticket_id=t.public_id AND r.revision=t.revision
+            AND (r.void_no=upper(${query.q}::text) OR r.replacement_no=upper(${query.q}::text)))
+        )` : sql``}
         ${cursor ? sql`AND (t.created_at,t.public_id)<(${cursor.at}::timestamptz,${cursor.id}::uuid)` : sql``}
         ORDER BY t.created_at DESC,t.public_id DESC LIMIT ${query.limit + 1}`);
     const items = tickets.slice(0, query.limit);
@@ -76,11 +87,13 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
           ${category.id},${category.team_id},${input.title},${input.description},${category.kind},${priority},
           ${input.impact ?? null},${input.urgency ?? null},${input.contact ?? null},'new',${input.pos?.happenedAt ?? null}::timestamptz)`);
       await recordRevision(tx, id, 1, actor, input, files);
+      if (input.draftId) await tx.execute(sql`UPDATE ticket_drafts SET expires_at=now() WHERE public_id=${input.draftId}::uuid`);
       const status = await initialStatus(tx, actor, id, 1, category.kind, input.pos?.channel, scope.area);
       await tx.execute(sql`UPDATE tickets SET status=${status} WHERE public_id=${id}::uuid`);
       await audit(tx, id, actorKey(actor), 'submitted', { revision: 1, status, evidence: files.map(file => file.id),
         approvalBypass: actor.role === 'sa' && isPos(category.kind) });
       await notify(tx, id, actor.id, 'Pengajuan tiket diterima.', actor.crew_id);
+      if (status === 'new') await notifyTeam(tx, id, category.team_id, 'Tiket baru di antrean tim.');
       return { id, number, status, duplicateWarning };
     }));
     reply.code(201);
@@ -103,9 +116,14 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
     const actor = await currentActor(db, request);
     const { id } = idParams.parse(request.params);
     const ticket = await getTicket(db, actor, id);
-    const location = await one<{ outlet_name: string | null; department_name: string | null }>(db, sql`
-      SELECT o.name AS outlet_name,d.name AS department_name FROM tickets t
+    const location = await one<Record<string, unknown>>(db, sql`
+      SELECT o.name AS outlet_name,d.name AS department_name,c.name AS category_name,c.form_fields AS category_fields,
+        coalesce(i.display_name,reporter.display_name) AS reporter_name,tm.name AS team_name,assigned.display_name AS assignee_name
+      FROM tickets t
       LEFT JOIN outlets o ON o.public_id=t.outlet_id LEFT JOIN departments d ON d.public_id=t.department_id
+      JOIN categories c ON c.public_id=t.category_id JOIN teams tm ON tm.public_id=t.team_id
+      JOIN accounts reporter ON reporter.public_id=t.account_id
+      LEFT JOIN outlet_identities i ON i.public_id=t.outlet_identity_id LEFT JOIN accounts assigned ON assigned.public_id=t.assignee_id
       WHERE t.public_id=${id}::uuid`);
     const form = await one<{ form: unknown }>(db, sql`SELECT form FROM ticket_revisions WHERE ticket_id=${id}::uuid AND revision=${ticket.revision}`);
     const attachments = await rows(db, sql`SELECT a.public_id AS id,a.slot,a.filename,a.file_type,a.purged_at,
@@ -144,6 +162,8 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
       if (!internal && internalActor(actor)) {
         await tx.execute(sql`UPDATE tickets SET first_response_at=coalesce(first_response_at,now()),updated_at=now() WHERE public_id=${id}::uuid`);
         await notify(tx, id, ticket.account_id, 'Ada tanggapan pada tiket Anda.', ticket.outlet_identity_id);
+      } else if (!internal && !internalActor(actor)) {
+        await notify(tx, id, ticket.assignee_id, 'Ada komentar dari pelapor.');
       }
     });
     reply.code(201);
@@ -170,6 +190,7 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
         const duplicateWarning = ticket.kind === 'void' && await duplicateVoid(tx, numbers(input.pos), ticket.id);
         const revision = ticket.revision + 1;
         await recordRevision(tx, id, revision, actor, fields, files);
+        if (input.draftId) await tx.execute(sql`UPDATE ticket_drafts SET expires_at=now() WHERE public_id=${input.draftId}::uuid`);
         const status = await initialStatus(tx, actor, id, revision, ticket.kind, input.pos?.channel, scope.area);
         await tx.execute(sql`UPDATE tickets SET revision=${revision},version=version+1,status=${status},team_id=${category.team_id},
           assignee_id=NULL,title=${input.title},description=${input.description},happened_at=${input.pos!.happenedAt}::timestamptz,updated_at=now()
@@ -177,6 +198,7 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
         await audit(tx, id, actorKey(actor), 'resubmitted', { before: ticket.revision, revision, status,
           evidence: files.map(file => file.id), approvalBypass: actor.role === 'sa' });
         await notify(tx, id, actor.id, 'Revisi pengajuan diterima.', actor.crew_id);
+        if (status === 'new') await notifyTeam(tx, id, category.team_id, 'Pengajuan dikirim ulang dan siap ditangani.');
         return { id, number: ticket.number, revision, status, duplicateWarning };
       });
     });
@@ -223,8 +245,13 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
         await tx.execute(sql`UPDATE approval_steps SET status='cancelled',due_at=NULL WHERE ticket_id=${id}::uuid AND status='pending'`);
       }
       await audit(tx, id, who, body.action, { from: ticket.status, status, reason: body.reason ?? null, revision: ticket.revision });
-      await notify(tx, id, ticket.account_id, 'Status tiket Anda diperbarui.', ticket.outlet_identity_id);
-      if (body.action === 'unresolved' || body.action === 'reopen') {
+      if (status === 'resolved' || status === 'needs_correction') {
+        await notifyTicketReporter(tx, ticket, status === 'resolved' ? 'Tiket selesai dikerjakan.' : 'Pengajuan perlu perbaikan.');
+      } else {
+        await notify(tx, id, ticket.account_id, 'Status tiket Anda diperbarui.', ticket.outlet_identity_id);
+      }
+      if (body.action === 'reopen') await notifyTeam(tx, id, ticket.team_id, 'Tiket dibuka lagi dan perlu ditangani.');
+      if (body.action === 'unresolved') {
         await notify(tx, id, ticket.assignee_id, 'Ada tiket yang perlu ditangani kembali.');
       }
       return { status, version: ticket.version + 1 };

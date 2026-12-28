@@ -142,26 +142,63 @@ export async function audit(db: Executor, id: string, actor: string, event: stri
 }
 
 export async function notify(db: Executor, ticket: string, account: string | null, message: string,
-  identity: string | null = null, email = true, approval?: { id: string; assigneeOnly: boolean }) {
+  identity: string | null = null, email = true, approval?: { id: string; assigneeOnly: boolean }, outletWide = false) {
   if (!account) return;
   const id = randomUUID();
-  await db.execute(sql`INSERT INTO notifications (public_id,account_id,outlet_identity_id,ticket_id,message,approval_id,approval_assignee_only)
-    VALUES (${id}::uuid,${account},${identity},${ticket}::uuid,${message},${approval?.id ?? null}::uuid,${approval?.assigneeOnly ?? false})`);
+  await db.execute(sql`INSERT INTO notifications (public_id,account_id,outlet_identity_id,ticket_id,message,approval_id,approval_assignee_only,outlet_wide)
+    SELECT ${id}::uuid,${account},${identity},t.public_id,t.number || ' · ' || ${message}::text,
+      ${approval?.id ?? null}::uuid,${approval?.assigneeOnly ?? false},${outletWide}
+    FROM tickets t WHERE t.public_id=${ticket}::uuid`);
   if (email) await db.execute(sql`INSERT INTO outbox (public_id,notification_id) VALUES (${randomUUID()}::uuid,${id}::uuid)`);
 }
 
+export async function notifyTeam(db: Executor, ticket: string, team: string, message: string) {
+  const recipients = await rows<{ account_id: string }>(db, sql`SELECT m.account_id FROM team_members m
+    JOIN accounts a ON a.public_id=m.account_id WHERE m.team_id=${team} AND a.enabled AND a.role IN ('agent','it_supervisor')`);
+  for (const recipient of recipients) await notify(db, ticket, recipient.account_id, message);
+}
+
+export async function notifyTicketReporter(db: Executor, ticket: Ticket, message: string) {
+  if (!ticket.outlet_id) {
+    await notify(db, ticket.id, ticket.account_id, message, ticket.outlet_identity_id);
+    return;
+  }
+  const recipients = await rows<{ public_id: string }>(db, sql`SELECT public_id FROM accounts WHERE enabled AND role='outlet'
+    AND outlet_id=${ticket.outlet_id}`);
+  for (const account of recipients) await notify(db, ticket.id, account.public_id, message, null, true, undefined, true);
+  if (!recipients.some(account => account.public_id === ticket.account_id)) {
+    await notify(db, ticket.id, ticket.account_id, message, ticket.outlet_identity_id);
+  }
+}
+
+export async function notifyApprovalEscalation(db: Executor, ticket: string, approvalId: string, escalation: string | null,
+  assigned: string | null, email: boolean) {
+  const accounts = await rows<{ public_id: string }>(db, sql`SELECT public_id FROM accounts WHERE enabled
+    AND public_id IS DISTINCT FROM ${assigned}::text
+    AND (public_id=${escalation} OR (${assigned}::text IS NULL AND role='admin'))`);
+  for (const account of accounts) await notify(db, ticket, account.public_id, 'Approval POS memerlukan tindak lanjut.', null, email,
+    { id: approvalId, assigneeOnly: false });
+}
+
 export interface ApprovalRoute {
-  primary_id: string; substitute_id: string | null; escalation_id: string | null; primary_unavailable: boolean;
+  primary_id: string | null; substitute_id: string | null; escalation_id: string | null;
+}
+
+export async function eligibleAreaSupervisor(db: Executor, area: string | null, account: string | null) {
+  return Boolean(await one(db, sql`SELECT 1 FROM area_members m JOIN accounts a ON a.public_id=m.account_id
+    WHERE m.area_id=${area} AND a.public_id=${account} AND a.enabled AND a.role='sa'`));
 }
 
 export async function approvalRoute(db: Executor, area: string | null) {
-  return one<ApprovalRoute>(db, sql`SELECT a.primary_id,a.escalation_id,a.primary_unavailable,
+  return one<ApprovalRoute>(db, sql`SELECT a.escalation_id,
+    CASE WHEN NOT a.primary_unavailable AND EXISTS (SELECT 1 FROM accounts ac JOIN area_members am ON am.account_id=ac.public_id
+      WHERE ac.enabled AND ac.role='sa' AND am.area_id=a.area_id AND ac.public_id=a.primary_id)
+      THEN a.primary_id END AS primary_id,
     CASE WHEN (a.substitute_from IS NULL OR a.substitute_from<=now()) AND (a.substitute_until IS NULL OR a.substitute_until>now())
       AND EXISTS (SELECT 1 FROM accounts ac JOIN area_members am ON am.account_id=ac.public_id
         WHERE ac.enabled AND ac.role='sa' AND am.area_id=a.area_id AND ac.public_id=a.substitute_id)
       THEN a.substitute_id END AS substitute_id
-    FROM approval_routes a JOIN accounts p ON p.public_id=a.primary_id AND p.enabled AND p.role='sa'
-    JOIN area_members m ON m.area_id=a.area_id AND m.account_id=p.public_id WHERE a.area_id=${area}`);
+    FROM approval_routes a WHERE a.area_id=${area}`);
 }
 
 export async function initialStatus(db: Executor, actor: Actor, ticketId: string, revision: number, kind: TicketKind,
@@ -171,15 +208,17 @@ export async function initialStatus(db: Executor, actor: Actor, ticketId: string
   const route = await approvalRoute(db, area);
   const cfg = await one<{ value: unknown }>(db, sql`SELECT value FROM settings WHERE name='approval_policy'`);
   const policy = approvalPolicy.parse(cfg?.value ?? exampleApprovalPolicy);
-  const assigned = route?.primary_unavailable ? route.substitute_id : route?.primary_id;
+  const assigned = route?.primary_id ?? route?.substitute_id ?? null;
+  const substitute = Boolean(assigned && assigned === route?.substitute_id);
   const approvalId = randomUUID();
   await db.execute(sql`INSERT INTO approval_steps
-    (public_id,ticket_id,revision,assigned_to,assigned_at,escalation_to,status,is_substitute,due_at,delay_policy)
-    VALUES (${approvalId}::uuid,${ticketId}::uuid,${revision},${assigned ?? null},now(),
-      ${route?.escalation_id ?? null},'pending',${Boolean(assigned && route?.primary_unavailable)},
-      now()+${policy.reminder}*interval '1 minute',${JSON.stringify(policy)}::jsonb)`);
-  await notify(db, ticketId, assigned ?? route?.escalation_id ?? null, 'Ada pengajuan POS menunggu approval.',
-    null, policy.email, { id: approvalId, assigneeOnly: Boolean(assigned) });
+    (public_id,ticket_id,revision,assigned_to,assigned_at,escalation_to,status,is_substitute,stage,due_at,delay_policy)
+    VALUES (${approvalId}::uuid,${ticketId}::uuid,${revision},${assigned},CASE WHEN ${assigned}::text IS NOT NULL THEN now() END,
+      ${route?.escalation_id ?? null},'pending',${substitute},${substitute || !assigned ? 3 : 0},
+      now()+${substitute || !assigned ? policy.repeat : policy.reminder}*interval '1 minute',${JSON.stringify(policy)}::jsonb)`);
+  if (assigned) await notify(db, ticketId, assigned, 'Ada pengajuan POS menunggu approval.',
+    null, policy.email, { id: approvalId, assigneeOnly: true });
+  else await notifyApprovalEscalation(db, ticketId, approvalId, route?.escalation_id ?? null, null, policy.email);
   return 'approval_pending';
 }
 

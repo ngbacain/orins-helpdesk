@@ -176,6 +176,9 @@ describe('MVP dengan PostgreSQL tertanam', () => {
     expectCode(submit, 201);
     expect(submit.json().status).toBe('new');
     const { id } = submit.json();
+    const byTransaction = await request('GET', '/tickets?q=SM501', agent);
+    expectCode(byTransaction, 200);
+    expect(byTransaction.json().items).toEqual([expect.objectContaining({ id })]);
     expectCode(await request('GET', `/attachments/${attachment}/content`, other), 404);
     const read = await request('GET', `/attachments/${attachment}/content`, crew);
     expectCode(read, 200);
@@ -235,8 +238,10 @@ describe('MVP dengan PostgreSQL tertanam', () => {
     const ticket = await request('GET', '/tickets/' + result.json().id, crew);
     expect(ticket.json().status).toBe('new');
     const mail: string[] = [];
-    await deliverDue(env.db, async (_email, message) => { mail.push(message); });
-    expect(mail).toContain('Keputusan approval tersedia.');
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await deliverDue(env.db, async (_email, message) => { mail.push(message); });
+    }
+    expect(mail).toContain(`${result.json().number} · Keputusan approval tersedia.`);
   });
 
   it('melindungi tindakan SO dan tidak menutup tiket setelah dikembalikan ke Diproses', async () => {
@@ -252,15 +257,17 @@ describe('MVP dengan PostgreSQL tertanam', () => {
     expectCode(await transition(crew, id, 'confirm', 4), 403);
     expectCode(await request('POST', '/auth/outlet/verify-supervisor', crew,
       { identityId: 'so-demo', pin: env.credentials.crewPin, action: 'unresolved', ticketId: id, version: 4 }), 403);
-    const verification = await request('POST', '/auth/outlet/verify-supervisor', crew,
-      { identityId: 'so-demo', pin: env.credentials.soPin, action: 'unresolved', ticketId: id, version: 4 });
+    const setup = { identityId: 'so-demo', pin: env.credentials.soPin, action: 'unresolved', ticketId: id, version: 4 };
+    const first = await request('POST', '/auth/outlet/verify-supervisor', crew, setup);
+    expect(first.json()).toEqual({ pinChangeRequired: true });
+    const verification = await request('POST', '/auth/outlet/verify-supervisor', crew, { ...setup, newPin: env.credentials.crewPin });
     expectCode(verification, 200);
     expectCode(await transition(crew, id, 'unresolved', 4, { reason: 'CONTOH belum dicetak', soVerification: verification.json().verification }), 200);
     await processDue(env.db, new Date(Date.now() + 5 * 86400000));
     expect((await request('GET', '/tickets/' + id, crew)).json().status).toBe('processing');
     expectCode(await transition(agent, id, 'resolve', 5, { solution: 'CONTOH Ganti printer' }), 200);
     const next = await request('POST', '/auth/outlet/verify-supervisor', crew,
-      { identityId: 'so-demo', pin: env.credentials.soPin, action: 'confirm', ticketId: id, version: 6 });
+      { identityId: 'so-demo', pin: env.credentials.crewPin, action: 'confirm', ticketId: id, version: 6 });
     expectCode(next, 200);
     expectCode(await transition(crew, id, 'confirm', 6, { soVerification: next.json().verification }), 200);
     expect((await request('GET', '/tickets/' + id, crew)).json().status).toBe('closed');

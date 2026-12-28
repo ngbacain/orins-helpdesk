@@ -8,7 +8,7 @@ import staticFiles from '@fastify/static';
 import swagger from '@fastify/swagger';
 import { ZodError } from 'zod';
 import { assertCurrentSchema, type Database } from '../../db/database.js';
-import { authRoutes } from './auth.js';
+import { authRoutes, rateLimitIdentity } from './auth.js';
 import { configurationRoutes } from './configuration.js';
 import { approvalRoutes } from './approvals.js';
 import { fileRoutes } from './files.js';
@@ -18,11 +18,16 @@ import type { EvidenceStorage } from './storage.js';
 
 export async function createApp(db: Database, storage: EvidenceStorage, options: { logger?: boolean; web?: boolean } = {}) {
   await assertCurrentSchema(db);
-  const app = Fastify({ logger: options.logger ?? false, bodyLimit: 256 * 1024 });
+  const proxies = (process.env.TRUSTED_PROXY_ADDRESSES ?? '').split(',').map(value => value.trim()).filter(Boolean);
+  const app = Fastify({ logger: options.logger ?? false, bodyLimit: 256 * 1024, trustProxy: proxies.length ? proxies : false });
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+    reply.header('X-Content-Type-Options', 'nosniff').header('X-Frame-Options', 'DENY');
+    if (request.protocol === 'https') reply.header('Strict-Transport-Security', 'max-age=31536000');
+  });
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: Number(process.env.MAX_EVIDENCE_BYTES || 5 * 1024 * 1024),
     files: 1, fields: 0, parts: 1 } });
-  await app.register(rateLimit, { max: 180, timeWindow: '1 minute' });
   await app.register(swagger, { openapi: { info: { title: 'Orins Helpdesk', version: '1.0.0' },
     components: { securitySchemes: { sessionCookie: { type: 'apiKey', in: 'cookie', name: 'orins_session' } } } } });
   app.setErrorHandler((error, request, reply) => {
@@ -43,6 +48,7 @@ export async function createApp(db: Database, storage: EvidenceStorage, options:
     return reply.code(500).send({ message: 'Server gagal memproses permintaan' });
   });
   await app.register(async api => {
+    await api.register(rateLimit, { max: 180, timeWindow: '1 minute', keyGenerator: request => rateLimitIdentity(db, request) });
     api.addHook('onRequest', async (req, reply) => {
       reply.header('Cache-Control', 'no-store');
       reply.header('X-Content-Type-Options', 'nosniff');
@@ -63,6 +69,10 @@ export async function createApp(db: Database, storage: EvidenceStorage, options:
   const web = resolve('dist/web');
   if (options.web && existsSync(resolve(web, 'index.html'))) {
     await app.register(staticFiles, { root: web });
+    app.get<{ Params: { id: string } }>('/tickets/:id', (request, reply) => {
+      ensure(/^[a-f\d-]{36}$/i.test(request.params.id), 404, 'Tiket tidak ditemukan');
+      return reply.sendFile('index.html');
+    });
   }
   return app;
 }

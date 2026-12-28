@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { one, rows, type Database } from '../../db/database.js';
 import { approvalPolicy, categoryFields, idSchema, roles, ticketKinds, uid } from '../../packages/contracts.js';
-import { actorKey, currentActor } from './auth.js';
+import { activeActor, actorKey, currentActor, internalActor, type Actor } from './auth.js';
 import { hashCredential } from './credentials.js';
 import { ensure } from './errors.js';
 import { audit, getTicket, workflowPolicy } from './ticket-data.js';
@@ -11,6 +11,9 @@ import { audit, getTicket, workflowPolicy } from './ticket-data.js';
 const name = z.string().trim().min(1).max(120);
 const master = z.object({ id: idSchema, name });
 const members = z.array(idSchema).max(100).refine(values => new Set(values).size === values.length);
+const inboxScope = (actor: Actor) => sql`n.account_id=${actor.id}
+  AND (n.outlet_identity_id IS NOT DISTINCT FROM ${actor.crew_id}::text OR (n.outlet_wide AND ${actor.crew_id}::text IS NOT NULL))
+  AND (a.public_id IS NULL OR (a.status='pending' AND (NOT n.approval_assignee_only OR a.assigned_to=n.account_id)))`;
 
 export function configurationRoutes(app: FastifyInstance, db: Database) {
   app.put('/admin/tickets/:id/evidence-hold', async request => {
@@ -30,7 +33,11 @@ export function configurationRoutes(app: FastifyInstance, db: Database) {
     return rows(db, sql`SELECT o.public_id AS id,o.name,o.area_id,a.name AS area_name FROM outlets o JOIN areas a ON a.public_id=o.area_id
       WHERE ${actor.role === 'outlet' ? sql`o.public_id=${actor.outlet_id}` : actor.role === 'sa'
           ? sql`EXISTS (SELECT 1 FROM area_members WHERE account_id=${actor.id} AND area_id=o.area_id)`
-          : sql`${actor.role === 'admin' || actor.role === 'management'}`} ORDER BY o.name`);
+          : internalActor(actor) ? sql`EXISTS (
+              SELECT 1 FROM tickets t JOIN team_members m ON m.team_id=t.team_id
+              WHERE t.outlet_id=o.public_id AND m.account_id=${actor.id}
+                AND t.status NOT IN ('approval_pending','approval_rejected')
+            )` : sql`${actor.role === 'admin' || actor.role === 'management'}`} ORDER BY o.name`);
   });
   app.get('/departments', async request => {
     const actor = await currentActor(db, request);
@@ -52,18 +59,36 @@ export function configurationRoutes(app: FastifyInstance, db: Database) {
   });
   app.get('/notifications', async request => {
     const actor = await currentActor(db, request);
-    return rows(db, sql`SELECT n.public_id AS id,n.ticket_id,n.message,n.read_at,n.created_at FROM notifications n
+    activeActor(actor);
+    return rows(db, sql`SELECT n.public_id AS id,n.ticket_id,n.message,'/tickets/' || n.ticket_id::text AS href,
+      CASE WHEN n.outlet_wide THEN reads.read_at ELSE n.read_at END AS read_at,n.created_at FROM notifications n
       LEFT JOIN approval_steps a ON a.public_id=n.approval_id
-      WHERE n.account_id=${actor.id} AND n.outlet_identity_id IS NOT DISTINCT FROM ${actor.crew_id}::text
-       AND (a.public_id IS NULL OR (a.status='pending' AND (NOT n.approval_assignee_only OR a.assigned_to=n.account_id)))
+      LEFT JOIN outlet_notification_reads reads ON reads.notification_id=n.public_id AND reads.identity_id=${actor.crew_id}
+      WHERE ${inboxScope(actor)}
       ORDER BY n.created_at DESC LIMIT 100`);
+  });
+  app.get('/notifications/unread-count', async request => {
+    const actor = await currentActor(db, request);
+    activeActor(actor);
+    return one<{ count: number }>(db, sql`SELECT count(*)::int AS count FROM notifications n
+      LEFT JOIN approval_steps a ON a.public_id=n.approval_id
+      LEFT JOIN outlet_notification_reads reads ON reads.notification_id=n.public_id AND reads.identity_id=${actor.crew_id}
+      WHERE ${inboxScope(actor)} AND (CASE WHEN n.outlet_wide THEN reads.read_at ELSE n.read_at END) IS NULL`);
   });
   app.patch('/notifications/:id', async request => {
     const actor = await currentActor(db, request);
     const { id } = z.object({ id: uid }).parse(request.params);
-    const updated = await one(db, sql`UPDATE notifications SET read_at=coalesce(read_at,now()) WHERE public_id=${id}::uuid
-      AND account_id=${actor.id} AND outlet_identity_id IS NOT DISTINCT FROM ${actor.crew_id}::text RETURNING public_id`);
-    ensure(updated, 404, 'Notifikasi tidak ditemukan');
+    activeActor(actor);
+    await db.transaction(async tx => {
+      const item = await one<{ outlet_wide: boolean }>(tx, sql`SELECT n.outlet_wide FROM notifications n
+        LEFT JOIN approval_steps a ON a.public_id=n.approval_id
+        WHERE n.public_id=${id}::uuid AND ${inboxScope(actor)} FOR UPDATE OF n`);
+      ensure(item, 404, 'Notifikasi tidak ditemukan');
+      if (item.outlet_wide) {
+        await tx.execute(sql`INSERT INTO outlet_notification_reads (notification_id,identity_id)
+          VALUES (${id}::uuid,${actor.crew_id}) ON CONFLICT DO NOTHING`);
+      } else await tx.execute(sql`UPDATE notifications SET read_at=coalesce(read_at,now()) WHERE public_id=${id}::uuid`);
+    });
     return { ok: true };
   });
 
@@ -154,6 +179,8 @@ export function configurationRoutes(app: FastifyInstance, db: Database) {
             VALUES (${a.id},${a.displayName},${hash ?? previous!.pin_hash},${a.enabled})
             ON CONFLICT(public_id) DO UPDATE SET display_name=excluded.display_name,pin_hash=excluded.pin_hash,enabled=excluded.enabled`);
           if (hash || !a.enabled) {
+            if (hash) await tx.execute(sql`UPDATE outlet_identities SET pin_change_required=true WHERE public_id=${a.id}
+              AND EXISTS (SELECT 1 FROM outlet_roles WHERE identity_id=${a.id} AND role='so')`);
             await tx.execute(sql`UPDATE sessions SET crew_id=NULL WHERE crew_id=${a.id}`);
             await tx.execute(sql`DELETE FROM so_verifications WHERE identity_id=${a.id}`);
           }
@@ -164,9 +191,13 @@ export function configurationRoutes(app: FastifyInstance, db: Database) {
         const r = z.object({ identityId: idSchema, outletId: idSchema, role: z.enum(['crew', 'so']),
           validFrom: z.iso.datetime({ offset: true }).nullable().default(null),
           validUntil: z.iso.datetime({ offset: true }).nullable().default(null) }).parse(request.body);
-        await db.execute(sql`INSERT INTO outlet_roles VALUES (${r.identityId},${r.outletId},${r.role},
-          ${r.validFrom}::timestamptz,${r.validUntil}::timestamptz) ON CONFLICT(identity_id,outlet_id,role)
-          DO UPDATE SET valid_from=excluded.valid_from,valid_until=excluded.valid_until`);
+        await db.transaction(async tx => {
+          await tx.execute(sql`UPDATE outlet_identities SET pin_change_required=true WHERE public_id=${r.identityId}
+            AND ${r.role}='so' AND NOT EXISTS (SELECT 1 FROM outlet_roles WHERE identity_id=${r.identityId} AND role='so')`);
+          await tx.execute(sql`INSERT INTO outlet_roles VALUES (${r.identityId},${r.outletId},${r.role},
+            ${r.validFrom}::timestamptz,${r.validUntil}::timestamptz) ON CONFLICT(identity_id,outlet_id,role)
+            DO UPDATE SET valid_from=excluded.valid_from,valid_until=excluded.valid_until`);
+        });
         break;
       }
       case 'categories': {
@@ -201,12 +232,16 @@ export function configurationRoutes(app: FastifyInstance, db: Database) {
         ensure(available.some(a => a.account_id === r.primaryId)
           && (!r.substituteId || (r.substituteId !== r.primaryId && available.some(a => a.account_id === r.substituteId))),
         400, 'SA utama dan pengganti harus berwenang di area');
-        await db.execute(sql`INSERT INTO approval_routes (area_id,primary_id,substitute_id,escalation_id,substitute_from,substitute_until,primary_unavailable)
+        await db.transaction(async tx => {
+          await tx.execute(sql`INSERT INTO approval_routes (area_id,primary_id,substitute_id,escalation_id,substitute_from,substitute_until,primary_unavailable)
           VALUES (${r.areaId},${r.primaryId},${r.substituteId},${r.escalationId},
           ${r.substituteFrom}::timestamptz,${r.substituteUntil}::timestamptz,${r.primaryUnavailable})
           ON CONFLICT(area_id) DO UPDATE SET primary_id=excluded.primary_id,substitute_id=excluded.substitute_id,
           escalation_id=excluded.escalation_id,substitute_from=excluded.substitute_from,substitute_until=excluded.substitute_until,
           primary_unavailable=excluded.primary_unavailable`);
+          await tx.execute(sql`UPDATE approval_steps s SET due_at=now() FROM tickets t JOIN outlets o ON o.public_id=t.outlet_id
+            WHERE t.public_id=s.ticket_id AND o.area_id=${r.areaId} AND s.status='pending' AND s.assigned_to IS NULL`);
+        });
         break;
       }
       case 'approval-policy':

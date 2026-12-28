@@ -28,8 +28,9 @@ export async function seed(db: Database, password: string, crewPin: string, soPi
     }
     await tx.execute(sql`INSERT INTO area_members VALUES ('area-a','sa-a'), ('area-a','sa-cadangan'), ('area-b','sa-b') ON CONFLICT DO NOTHING`);
     await tx.execute(sql`INSERT INTO team_members VALUES ('it-ops','agent'), ('it-ops','it-supervisor') ON CONFLICT DO NOTHING`);
-    await tx.execute(sql`INSERT INTO outlet_identities (public_id,display_name,pin_hash) VALUES
-      ('crew-a','CONTOH Crew A',${crewHash}), ('crew-b','CONTOH Crew B',${crewHash}), ('so-demo','CONTOH SO',${soHash})
+    await tx.execute(sql`INSERT INTO outlet_identities (public_id,display_name,pin_hash,pin_change_required) VALUES
+      ('crew-a','CONTOH Crew A',${crewHash},false), ('crew-b','CONTOH Crew B',${crewHash},false),
+      ('so-demo','CONTOH SO',${soHash},true)
       ON CONFLICT DO NOTHING`);
     await tx.execute(sql`INSERT INTO outlet_roles (identity_id,outlet_id,role) VALUES ('crew-a','outlet-a','crew'), ('crew-b','outlet-b','crew'),
       ('so-demo','outlet-a','so'), ('so-demo','outlet-b','so') ON CONFLICT DO NOTHING`);

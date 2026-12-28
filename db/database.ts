@@ -37,7 +37,10 @@ export async function connect(): Promise<Database> {
     };
   }
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL belum diatur');
-  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 3000 });
+  pool.on('error', error => {
+    console.warn('Koneksi PostgreSQL idle terputus. Pool akan membuat koneksi baru.', (error as NodeJS.ErrnoException).code ?? 'PG_POOL_ERROR');
+  });
   const db = drizzle(pool);
   return {
     execute: query => db.execute(query),

@@ -5,7 +5,7 @@ import { one, rows, type Database, type Executor } from '../../db/database.js';
 import { approvalPolicy, idSchema, uid } from '../../packages/contracts.js';
 import { actorKey, currentActor } from './auth.js';
 import { ensure } from './errors.js';
-import { approvalRoute, audit, getTicket, notify } from './ticket-data.js';
+import { approvalRoute, audit, eligibleAreaSupervisor, getTicket, notify, notifyTeam } from './ticket-data.js';
 
 export interface Approval {
   id: string; ticket_id: string; revision: number; assigned_to: string | null; escalation_to: string | null;
@@ -21,6 +21,15 @@ export async function openApproval(db: Executor, id: string) {
 }
 
 export function approvalRoutes(app: FastifyInstance, db: Database) {
+  app.get('/approvals/:id/candidates', async request => {
+    const actor = await currentActor(db, request);
+    ensure(actor.role === 'admin', 403, 'Khusus Super Admin');
+    const { id } = z.object({ id: uid }).parse(request.params);
+    return rows(db, sql`SELECT a.public_id AS id,a.display_name FROM approval_steps s JOIN tickets t ON t.public_id=s.ticket_id
+      JOIN outlets o ON o.public_id=t.outlet_id JOIN area_members m ON m.area_id=o.area_id
+      JOIN accounts a ON a.public_id=m.account_id WHERE s.public_id=${id}::uuid AND s.status='pending'
+      AND a.enabled AND a.role='sa' AND a.public_id IS DISTINCT FROM s.assigned_to ORDER BY a.display_name`);
+  });
   app.get('/approvals', async request => {
     const actor = await currentActor(db, request);
     ensure(actor.role === 'sa' || actor.role === 'admin', 403, 'Tidak memiliki akses ke antrean approval');
@@ -58,6 +67,7 @@ export function approvalRoutes(app: FastifyInstance, db: Database) {
       await audit(tx, ticket.id, actorKey(actor), approved ? 'approval_approved' : 'approval_rejected',
         { status, reason: body.reason ?? null, revision: ticket.revision });
       await notify(tx, ticket.id, ticket.account_id, 'Keputusan approval tersedia.', ticket.outlet_identity_id);
+      if (approved) await notifyTeam(tx, ticket.id, ticket.team_id, 'Pengajuan disetujui dan siap ditangani.');
       return { status, version: ticket.version + 1 };
     });
   });
@@ -73,10 +83,10 @@ export function approvalRoutes(app: FastifyInstance, db: Database) {
       const approval = await openApproval(tx, id);
       ensure(ticket.status === 'approval_pending' && ticket.revision === approval.revision, 409, 'Approval tidak aktif');
       const location = await one<{ area_id: string }>(tx, sql`SELECT area_id FROM outlets WHERE public_id=${ticket.outlet_id}`);
-      const route = await approvalRoute(tx, location?.area_id ?? null);
-      ensure(route?.substitute_id === body.assigneeId && approval.assigned_to !== body.assigneeId, 400, 'Pengganti tidak aktif di area ini');
+      ensure(approval.assigned_to !== body.assigneeId && await eligibleAreaSupervisor(tx, location?.area_id ?? null, body.assigneeId),
+        400, 'Pilih Supervisor Area aktif dari area tiket');
       const policy = approvalPolicy.parse(approval.delay_policy);
-      await tx.execute(sql`UPDATE approval_steps SET assigned_to=${body.assigneeId},assigned_at=now(),is_substitute=true,
+      await tx.execute(sql`UPDATE approval_steps SET assigned_to=${body.assigneeId},assigned_at=now(),is_substitute=false,
         stage=3,due_at=now()+${policy.repeat}*interval '1 minute' WHERE public_id=${id}::uuid`);
       await audit(tx, ticket.id, actorKey(actor), 'approval_reassigned', { before: approval.assigned_to,
         after: body.assigneeId, reason: body.reason, revision: ticket.revision });
