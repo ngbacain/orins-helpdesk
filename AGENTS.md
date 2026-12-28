@@ -2,8 +2,8 @@
 
 - Baca [prompt proyek](PROMPT_CODEX_Orins_Helpdesk_v3.md), [rencana fase](PLANS.md), dan seluruh dokumen di `docs/` sebelum mengubah repo. Ajukan usulan perubahan prompt di [OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md#usulan-perubahan-prompt-proyek-untuk-persetujuan) sebelum mengubah file prompt.
 - Kerjakan satu fase per giliran. Laporkan hasil dan bukti verifikasi, lalu tunggu persetujuan sebelum melanjutkan. Penulisan kode aplikasi dimulai setelah FASE 0 disetujui.
-- Struktur saat ini terdiri dari README, prompt, panduan ini, rencana, dan dokumen desain di `docs/`. Struktur usulan setelah persetujuan adalah `apps/web` (React), `apps/api` (Node.js), `apps/worker` (pemrosesan latar), `packages/contracts` (kontrak bersama), dan `db/migrations` (migrasi PostgreSQL).
-- Per FASE 0 belum ada perintah run, lint, type check, test, atau build aplikasi. FASE 1 harus mendokumentasikan perintah yang benar-benar tersedia, setup dari nol, seed CONTOH, deploy, dan rollback di README atau panduan terkait.
+- Struktur repo mencakup `apps/web` (React), `apps/api` (Fastify), `apps/worker` (pemrosesan latar), `packages` (kontrak bersama), `db/migrations` (migrasi PostgreSQL), `tests`, dan dokumen desain di `docs/`.
+- Gunakan perintah di [README](README.md) untuk setup, migrasi dan seed CONTOH, run, lint, type check, test, build, deploy, dan rollback. PostgreSQL tertanam tersedia untuk development satu proses dan pengujian. Gunakan PostgreSQL eksternal untuk API dan worker yang berjalan terpisah.
 - Gunakan TypeScript `strict` pada frontend dan backend, PostgreSQL dengan migrasi berversi, foreign key dan constraint, serta `timestamptz` untuk waktu kejadian. Tampilkan waktu dalam Asia/Jakarta.
 - Gunakan UI Bahasa Indonesia dengan string yang siap i18n, token Material Design 3, dan primitive aksesibel. Ikuti spesifikasi aksesibilitas, ukuran layar, dan status UI dalam prompt.
 - Terapkan otorisasi server pada query, tindakan, ekspor, dan akses lampiran. Simpan file di luar database dan secrets di environment. Catat tindakan penting di audit append-only.

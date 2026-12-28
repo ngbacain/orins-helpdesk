@@ -1,11 +1,41 @@
 # Orins Helpdesk
 
-Rancangan helpdesk IT untuk kantor dan outlet Martabak Pizza Orins. Repo berada di FASE 0 dan berisi spesifikasi serta dokumen Discovery. Implementasi dimulai setelah hasil Discovery disetujui.
+Helpdesk IT untuk kantor dan outlet Martabak Pizza Orins. FASE 1 mencakup tiket dan pengajuan POS online, approval SA, bukti privat, alur IT, dan konfirmasi SO.
 
 - [Prompt proyek](PROMPT_CODEX_Orins_Helpdesk_v3.md) memuat spesifikasi awal.
 - [Discovery](docs/DISCOVERY.md) memuat arsitektur, ERD, API, workflow, dan wireframe.
 - [Rencana fase](PLANS.md) memuat pilihan teknologi, cakupan tiap fase, dan rencana pengujian.
-- [Keputusan terbuka](docs/OPEN_QUESTIONS.md) memuat rancangan sementara serta usulan perubahan prompt.
+- [Keputusan terbuka](docs/OPEN_QUESTIONS.md) memuat rancangan sementara yang dipakai dan keputusan operasional yang masih perlu dikonfirmasi.
 - [Definisi KPI](docs/METRICS.md) dan [panduan kerja repo](AGENTS.md) menjadi acuan pelaporan dan kontribusi.
 
-Perintah run, lint, test, dan build akan didokumentasikan saat toolchain aplikasi tersedia.
+## Menjalankan development
+
+1. Gunakan Node.js 24 atau lebih baru, jalankan `npm ci`, lalu salin `.env.example` ke `.env`. Simpan nilai sensitif hanya di environment lokal.
+2. Siapkan PostgreSQL kosong dengan `DATABASE_URL`. Untuk percobaan satu proses tanpa server eksternal, atur `EMBEDDED_PG_DIRECTORY=data/dev` dan biarkan `DATABASE_URL` kosong. Jangan jalankan dua proses pada direktori PostgreSQL tertanam yang sama.
+3. Jalankan `npm run db:migrate`. Isi `SEED_PASSWORD` (minimal 12 karakter) dan dua PIN numerik berbeda melalui environment lokal, lalu jalankan `npm run db:seed`. Seed sintetis menggunakan domain `contoh.invalid`, misalnya `outlet-a@contoh.invalid`, `sa-a@contoh.invalid`, `it-supervisor@contoh.invalid`, `agent@contoh.invalid`, dan `admin@contoh.invalid`.
+4. Jalankan `npm run dev` dan `npm run dev:web` di terminal terpisah. Buka URL Vite yang ditampilkan. Alternatifnya, jalankan `npm run build` lalu `npm start` untuk menyajikan hasil build dan API dari server yang sama.
+5. Jalankan `npm run worker` sebagai proses terpisah dengan koneksi PostgreSQL eksternal untuk pengingat, tutup otomatis, dan SMTP. Jika SMTP belum disetel, notifikasi in-app tetap tersedia dan pekerjaan email tetap di antrean.
+
+Crew login dengan akun outlet, pilih profil crew, lalu masukkan PIN crew. Dari **Buat tiket**, pilih kategori, unggah bukti bila diperlukan, isi formulir, dan kirim. Pengajuan POS yang wajib approval akan terlihat oleh SA yang ditugaskan sebelum Supervisor IT menugaskannya ke agent. Verifikasi identitas dan PIN SO diperlukan untuk konfirmasi selesai dan pelaporan masalah belum beres pada tiket outlet.
+
+## Verifikasi
+
+```text
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run test:integration
+npm run build
+npm run test:e2e
+```
+
+Unit test memeriksa aturan domain. Integrasi dan E2E menyiapkan PostgreSQL tertanam kosong, migrasi, dan seed sintetis sendiri. Untuk E2E, gunakan Chromium Playwright (`npx playwright install chromium`) atau set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` ke Chromium/Chrome yang terpasang. Playwright menyimpan cuplikan di `test-results/`.
+
+## Deploy dan pemulihan
+
+- Gunakan PostgreSQL eksternal dan `NODE_ENV=production`. Setelah build, jalankan `node --env-file-if-exists=.env dist/server/db/cli.js migrate` sebagai langkah rilis terpisah. Untuk database baru, jalankan CLI yang sama dengan argumen `bootstrap` dan kredensial bootstrap dari pengelola secret. Hapus variabel bootstrap dari lingkungan proses setelah dipakai.
+- Sajikan web dan API pada origin HTTPS yang sama, atur `PUBLIC_ORIGIN`, dan jalankan `npm start`. Worker hasil build dapat dijalankan dengan `node --env-file-if-exists=.env dist/server/apps/worker/main.js`. Atur SMTP dan pengirim pada worker yang menjalankan notifikasi.
+- Adapter disk lokal dipakai untuk development. Adapter kompatibel S3 membaca konfigurasi `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET` dan kredensial dari mekanisme AWS SDK. Produksi memerlukan pemilihan dan pengujian penyedia privat. Akses file tetap melalui API yang memeriksa cakupan tiket. Kontrak route tersedia pada `/api/v1/openapi.json`.
+- Atur master, cakupan SA/SO dan IT, routing kategori, serta kebijakan approval dan workflow melalui Admin. Pengaturan contoh 30/60/120 menit dan interval berulang 120 menit dapat diganti. SMTP, tim pemroses, dan pilihan penyimpanan produksi memerlukan konfigurasi operasional.
+- Sebelum migrasi produksi, ambil backup database dan bukti di luar server dan uji restore pada lingkungan terpisah. Untuk rollback skema, hentikan API dan worker, pulihkan snapshot database serta bukti yang selaras, lalu jalankan versi aplikasi yang cocok dengan snapshot. Periksa hak akses, alur tiket, dan antrean sebelum membuka trafik. Jaga catatan transaksi yang perlu direkonsiliasi sejak snapshot.
+- Draft kedaluwarsa dibersihkan worker. Setelah kebijakan bukti disetujui, set `PURGE_EXPIRED_EVIDENCE=true` untuk menerapkan retensi tiket terminal. Admin dapat menahan penghapusan tiket tertentu melalui `PUT /api/v1/admin/tickets/{id}/evidence-hold` dengan `hold` dan `reason`. Periksa lifecycle backup terpisah sebelum mengaktifkannya.

@@ -224,4 +224,4 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 - README, panduan deploy, rollback, dan panduan singkat untuk crew outlet.
 - Laporan akhir: yang selesai, yang belum, asumsi, dan risiko.
 
-Mulai sekarang dari FASE 0 saja.
+FASE 0 telah disetujui. Kerjakan FASE 1 saja, laporkan hasilnya, dan tunggu persetujuan sebelum fase berikutnya.
