@@ -18,6 +18,7 @@ export interface Actor {
   email: string;
   outlet_id: string | null;
   department_id: string | null;
+  department_name: string | null;
   crew_id: string | null;
   crew_name: string | null;
   identity_role: 'crew' | 'so' | null;
@@ -43,12 +44,14 @@ export async function currentActor(db: Executor, request: FastifyRequest): Promi
   ensure(cookie && cookie.length < 100, 401, 'Masuk terlebih dahulu');
   const session = digest(cookie);
   const actor = await one<Omit<Actor, 'session' | 'areas' | 'teams'>>(db, sql`
-    SELECT a.id,a.role,a.display_name,a.email,a.outlet_id,a.department_id,i.id AS crew_id,i.display_name AS crew_name,
-      CASE WHEN i.id IS NOT NULL THEN s.identity_role END AS identity_role
-    FROM sessions s JOIN accounts a ON a.id=s.account_id
+    SELECT a.public_id AS id,a.role,a.display_name,a.email,a.outlet_id,a.department_id,d.name AS department_name,
+      i.public_id AS crew_id,i.display_name AS crew_name,
+      CASE WHEN i.public_id IS NOT NULL THEN s.identity_role END AS identity_role
+    FROM sessions s JOIN accounts a ON a.public_id=s.account_id
+    LEFT JOIN departments d ON d.public_id=a.department_id
     LEFT JOIN outlet_roles r ON r.identity_id=s.crew_id AND r.outlet_id=a.outlet_id AND r.role=s.identity_role
       AND (r.valid_from IS NULL OR r.valid_from<=now()) AND (r.valid_until IS NULL OR r.valid_until>now())
-    LEFT JOIN outlet_identities i ON i.id=r.identity_id AND i.enabled
+    LEFT JOIN outlet_identities i ON i.public_id=r.identity_id AND i.enabled
     WHERE s.token_hash=${session} AND s.expires_at>now() AND a.enabled
   `);
   ensure(actor, 401, 'Sesi kedaluwarsa atau sudah dicabut');
@@ -80,7 +83,7 @@ export async function consumeSo(db: Executor, actor: Actor, ticketId: string, ve
       AND v.ticket_id=${ticketId}::uuid AND v.ticket_version=${version} AND v.action=${action} AND v.expires_at>now()
       AND r.identity_id=v.identity_id AND r.outlet_id=v.outlet_id AND r.role='so'
       AND (r.valid_from IS NULL OR r.valid_from<=now()) AND (r.valid_until IS NULL OR r.valid_until>now())
-      AND i.id=r.identity_id AND i.enabled
+      AND i.public_id=r.identity_id AND i.enabled
     RETURNING v.identity_id
   `);
   ensure(verification, 403, 'Verifikasi SO tidak berlaku');
@@ -95,7 +98,7 @@ export function authRoutes(app: FastifyInstance, db: Database) {
     const scope = `login:${digest(email)}`;
     await throttle(db, scope);
     const account = await one<{ id: string; password_hash: string }>(db,
-      sql`SELECT id,password_hash FROM accounts WHERE email=${email} AND enabled`);
+      sql`SELECT public_id AS id,password_hash FROM accounts WHERE email=${email} AND enabled`);
     const matches = await matchCredential(password, account?.password_hash);
     ensure(account && matches, 401, 'Email atau kredensial salah');
     const cookie = token();
@@ -111,13 +114,13 @@ export function authRoutes(app: FastifyInstance, db: Database) {
     return { ok: true };
   });
   app.get('/me', async request => {
-    const { id, role, display_name, email, outlet_id, department_id, crew_id, crew_name, identity_role, areas, teams } = await currentActor(db, request);
-    return { id, role, display_name, email, outlet_id, department_id, crew_id, crew_name, identity_role, areas, teams };
+    const { id, role, display_name, email, outlet_id, department_id, department_name, crew_id, crew_name, identity_role, areas, teams } = await currentActor(db, request);
+    return { id, role, display_name, email, outlet_id, department_id, department_name, crew_id, crew_name, identity_role, areas, teams };
   });
   app.get('/auth/outlet/identities', async request => {
     const actor = await currentActor(db, request);
     ensure(actor.role === 'outlet', 403, 'Khusus akun outlet');
-    return rows(db, sql`SELECT i.id,i.display_name,r.role FROM outlet_roles r JOIN outlet_identities i ON i.id=r.identity_id
+    return rows(db, sql`SELECT i.public_id AS id,i.display_name,r.role FROM outlet_roles r JOIN outlet_identities i ON i.public_id=r.identity_id
       WHERE r.outlet_id=${actor.outlet_id} AND i.enabled
       AND (r.valid_from IS NULL OR r.valid_from<=now()) AND (r.valid_until IS NULL OR r.valid_until>now())
       ORDER BY i.display_name`);
@@ -130,8 +133,8 @@ export function authRoutes(app: FastifyInstance, db: Database) {
     const scope = `outlet-pin:${actor.outlet_id}:${identityId}`;
     await throttle(db, scope);
     const identity = await one<{ pin_hash: string }>(db, sql`SELECT i.pin_hash FROM outlet_roles r
-      JOIN outlet_identities i ON i.id=r.identity_id WHERE i.enabled AND r.role=${role}
-      AND r.outlet_id=${actor.outlet_id} AND i.id=${identityId}
+      JOIN outlet_identities i ON i.public_id=r.identity_id WHERE i.enabled AND r.role=${role}
+      AND r.outlet_id=${actor.outlet_id} AND i.public_id=${identityId}
       AND (r.valid_from IS NULL OR r.valid_from<=now()) AND (r.valid_until IS NULL OR r.valid_until>now())`);
     ensure(await matchCredential(pin, identity?.pin_hash), 403, 'PIN atau identitas outlet salah');
     await db.transaction(async tx => {
@@ -149,14 +152,15 @@ export function authRoutes(app: FastifyInstance, db: Database) {
     const scope = `outlet-pin:${actor.outlet_id}:${body.identityId}`;
     await throttle(db, scope);
     const candidate = await one<{ pin_hash: string }>(db, sql`SELECT i.pin_hash FROM outlet_roles r
-      JOIN outlet_identities i ON i.id=r.identity_id JOIN tickets t ON t.outlet_id=r.outlet_id
-      WHERE i.enabled AND r.role='so' AND r.outlet_id=${actor.outlet_id} AND i.id=${body.identityId}
-      AND t.id=${body.ticketId}::uuid AND t.version=${body.version}
+      JOIN outlet_identities i ON i.public_id=r.identity_id JOIN tickets t ON t.outlet_id=r.outlet_id
+      WHERE i.enabled AND r.role='so' AND r.outlet_id=${actor.outlet_id} AND i.public_id=${body.identityId}
+      AND t.public_id=${body.ticketId}::uuid AND t.version=${body.version}
       AND (r.valid_from IS NULL OR r.valid_from<=now()) AND (r.valid_until IS NULL OR r.valid_until>now())`);
     ensure(await matchCredential(body.pin, candidate?.pin_hash), 403, 'Identitas, PIN SO, atau sasaran tidak berlaku');
     const verification = token();
     await db.transaction(async tx => {
-      await tx.execute(sql`INSERT INTO so_verifications VALUES (${digest(verification)},${actor.session},
+      await tx.execute(sql`INSERT INTO so_verifications (token_hash,session_hash,identity_id,outlet_id,ticket_id,action,ticket_version,expires_at)
+        VALUES (${digest(verification)},${actor.session},
         ${body.identityId},${actor.outlet_id},${body.ticketId}::uuid,${body.action},${body.version},now()+interval '2 minutes')`);
       await tx.execute(sql`DELETE FROM login_throttles WHERE scope=${scope}`);
     });

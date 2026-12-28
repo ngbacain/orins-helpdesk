@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import { setTimeout as delay } from 'node:timers/promises';
-import { connect } from '../../db/database.js';
+import { assertCurrentSchema, connect } from '../../db/database.js';
 import { createStorage } from '../api/storage.js';
 import { deliverDue, processDue } from './jobs.js';
 import { expireEvidence } from './retention.js';
@@ -21,6 +21,7 @@ if (!smtp) console.log('SMTP belum dikonfigurasi. Email tetap dalam antrean.');
 const db = await connect();
 const storage = createStorage();
 try {
+  await assertCurrentSchema(db);
   while (!control.signal.aborted) {
     try {
       await processDue(db);

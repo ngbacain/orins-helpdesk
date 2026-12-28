@@ -6,7 +6,7 @@ import { one, type Database } from '../../db/database.js';
 import { idSchema, slots, uid } from '../../packages/contracts.js';
 import { actorKey, currentActor } from './auth.js';
 import { ensure, HttpError } from './errors.js';
-import { audit, canCorrect, canSubmit, getTicket, type FileRow } from './ticket-data.js';
+import { audit, canCorrect, canSubmit, fileColumns, getTicket, type FileRow } from './ticket-data.js';
 import { imageType, type EvidenceStorage } from './storage.js';
 
 async function readImage(request: FastifyRequest) {
@@ -46,7 +46,7 @@ export function fileRoutes(app: FastifyInstance, db: Database, storage: Evidence
     if (ticket) ensure(ticket.status === 'needs_correction' && canCorrect(actor, ticket), 403, 'Draft koreksi tidak diizinkan');
     const scope = await canSubmit(db, actor, ticket?.outlet_id ?? body.outletId);
     const id = randomUUID();
-    await db.execute(sql`INSERT INTO ticket_drafts (id,account_id,actor_key,outlet_id,ticket_id,ticket_version,expires_at)
+    await db.execute(sql`INSERT INTO ticket_drafts (public_id,account_id,actor_key,outlet_id,ticket_id,ticket_version,expires_at)
       VALUES (${id}::uuid,${actor.id},${actorKey(actor)},${scope.outlet},${ticket?.id ?? null}::uuid,
         ${ticket?.version ?? null},now()+interval '24 hours')`);
     reply.code(201);
@@ -60,13 +60,13 @@ export function fileRoutes(app: FastifyInstance, db: Database, storage: Evidence
     const image = await readImage(request);
     const key = randomUUID();
     await withStoredImage(request, storage, key, image, write => db.transaction(async tx => {
-      const draft = await one(tx, sql`SELECT id FROM ticket_drafts WHERE id=${id}::uuid
+      const draft = await one(tx, sql`SELECT public_id FROM ticket_drafts WHERE public_id=${id}::uuid
         AND actor_key=${actorKey(actor)} AND expires_at>now() FOR UPDATE`);
       ensure(draft, 404, 'Draft tidak ditemukan');
       const count = await one<{ count: number }>(tx, sql`SELECT count(*)::int AS count FROM attachments WHERE draft_id=${id}::uuid`);
       ensure((count?.count ?? 0) < 8, 409, 'Batas delapan lampiran per draft');
       await write();
-      await tx.execute(sql`INSERT INTO attachments (id,storage_key,file_type,bytes,filename,slot,draft_id)
+      await tx.execute(sql`INSERT INTO attachments (public_id,storage_key,file_type,bytes,filename,slot,draft_id)
         VALUES (${key}::uuid,${key},${image.type},${image.body.length},${image.filename},${slot},${id}::uuid)`);
     }));
     reply.code(201);
@@ -86,7 +86,7 @@ export function fileRoutes(app: FastifyInstance, db: Database, storage: Evidence
       const count = await one<{ count: number }>(tx, sql`SELECT count(*)::int AS count FROM attachments WHERE ticket_id=${id}::uuid`);
       ensure((count?.count ?? 0) < 20, 409, 'Batas lampiran tiket tercapai');
       await write();
-      await tx.execute(sql`INSERT INTO attachments (id,storage_key,file_type,bytes,filename,slot,ticket_id)
+      await tx.execute(sql`INSERT INTO attachments (public_id,storage_key,file_type,bytes,filename,slot,ticket_id)
         VALUES (${key}::uuid,${key},${image.type},${image.body.length},${image.filename},'photo',${id}::uuid)`);
       await audit(tx, id, actorKey(actor), 'photo_added', { attachmentId: key });
     }));
@@ -98,11 +98,11 @@ export function fileRoutes(app: FastifyInstance, db: Database, storage: Evidence
     const actor = await currentActor(db, request);
     const { id, fileId } = z.object({ id: uid, fileId: uid }).parse(request.params);
     await db.transaction(async tx => {
-      const draft = await one(tx, sql`SELECT id FROM ticket_drafts WHERE id=${id}::uuid
+      const draft = await one(tx, sql`SELECT public_id FROM ticket_drafts WHERE public_id=${id}::uuid
         AND actor_key=${actorKey(actor)} FOR UPDATE`);
       ensure(draft, 404, 'Draft tidak ditemukan');
       const deleted = await one<{ storage_key: string }>(tx, sql`DELETE FROM attachments
-        WHERE id=${fileId}::uuid AND draft_id=${id}::uuid RETURNING storage_key`);
+        WHERE public_id=${fileId}::uuid AND draft_id=${id}::uuid RETURNING storage_key`);
       ensure(deleted, 404, 'Bukti tidak ditemukan');
       await storage.remove(deleted.storage_key);
     });
@@ -112,11 +112,11 @@ export function fileRoutes(app: FastifyInstance, db: Database, storage: Evidence
   app.get('/attachments/:id/content', async (request, reply) => {
     const actor = await currentActor(db, request);
     const { id } = z.object({ id: uid }).parse(request.params);
-    const file = await one<FileRow>(db, sql`SELECT * FROM attachments WHERE id=${id}::uuid`);
+    const file = await one<FileRow>(db, sql`SELECT ${fileColumns} FROM attachments WHERE public_id=${id}::uuid`);
     ensure(file, 404, 'Bukti tidak ditemukan');
     if (file.ticket_id) await getTicket(db, actor, file.ticket_id);
     else {
-      const draft = await one(db, sql`SELECT id FROM ticket_drafts WHERE id=${file.draft_id}::uuid
+      const draft = await one(db, sql`SELECT public_id FROM ticket_drafts WHERE public_id=${file.draft_id}::uuid
         AND actor_key=${actorKey(actor)} AND expires_at>now()`);
       ensure(draft, 404, 'Bukti tidak ditemukan');
     }

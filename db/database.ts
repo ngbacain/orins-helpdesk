@@ -47,12 +47,23 @@ export async function connect(): Promise<Database> {
 }
 
 export async function migrate(db: Database) {
-  const directory = resolve('db/migrations');
+  const directory = resolve('db/migrations/current');
   const migrations = (await readdir(directory)).filter(name => /^\d+_.+\.sql$/.test(name)).sort();
   if (migrations.length === 0) throw new Error('Tidak ada migrasi');
   await db.transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(121551098)`);
-    await tx.execute(sql`CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`);
+    const installed = await one<{ exists: boolean }>(tx, sql`SELECT to_regclass('schema_migrations') IS NOT NULL AS exists`);
+    if (installed?.exists) {
+      await assertCurrentSchema(tx);
+    } else {
+      const occupied = await one(tx, sql`SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname !~ '^pg_' AND n.nspname<>'information_schema' AND c.relkind IN ('r','p','v','m','f','S') LIMIT 1`);
+      if (occupied) throw new Error('Baseline bigint hanya dapat diinisialisasi pada database kosong');
+      await tx.execute(sql`CREATE TABLE schema_migrations (
+        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text UNIQUE NOT NULL,
+        applied_at timestamptz NOT NULL DEFAULT now()
+      )`);
+    }
     const applied = new Set((await rows<{ name: string }>(tx, sql`SELECT name FROM schema_migrations`)).map(row => row.name));
     for (const name of migrations) {
       if (applied.has(name)) continue;
@@ -66,4 +77,10 @@ export async function migrate(db: Database) {
       console.log(`Migrasi ${name} diterapkan`);
     }
   });
+}
+
+export async function assertCurrentSchema(db: Executor) {
+  const marker = await one<{ exists: boolean }>(db, sql`SELECT to_regclass('schema_migrations') IS NOT NULL AS exists`);
+  const installed = marker?.exists && await one(db, sql`SELECT 1 FROM schema_migrations WHERE name='0001_identity_mvp.sql'`);
+  if (!installed) throw new Error('Skema bigint belum tersedia. Gunakan database baru yang kosong; database lama tidak diubah.');
 }

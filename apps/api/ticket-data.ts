@@ -17,6 +17,7 @@ export interface Ticket {
 export interface Category {
   id: string; kind: TicketKind; name: string; team_id: string; default_priority: number; photo_required: boolean;
   form_fields: { key: string; label: string; required: boolean }[];
+  audience: 'all' | 'outlet' | 'office';
 }
 export interface FileRow {
   id: string; storage_key: string; slot: Slot; file_type: string; filename: string;
@@ -24,21 +25,27 @@ export interface FileRow {
   purged_at: Date | string | null;
 }
 
+export const ticketColumns = sql`t.public_id AS id,t.number,t.account_id,t.outlet_identity_id,t.outlet_id,t.department_id,
+  t.category_id,t.team_id,t.assignee_id,t.title,t.description,t.kind,t.priority,t.status,t.version,t.revision,t.closed_at,
+  t.solution,t.created_at,t.updated_at,t.happened_at,t.first_response_at,t.resolved_at,t.close_due_at,t.terminal_at,
+  t.evidence_hold,t.impact,t.urgency,t.contact,t.source`;
+export const fileColumns = sql`public_id AS id,storage_key,slot,file_type,filename,draft_id,ticket_id,purged_at`;
+
 export function ticketScope(actor: Actor, allowOutletSession = false) {
   if (actor.role === 'outlet') {
     if (!allowOutletSession) activeActor(actor);
     return sql`t.outlet_id=${actor.outlet_id}`;
   }
-  if (actor.role === 'office') return sql`t.account_id=${actor.id}`;
+  if (actor.role === 'office') return sql`t.account_id=${actor.id} AND t.department_id IS NOT NULL`;
   if (actor.role === 'sa') return sql`EXISTS (SELECT 1 FROM outlets o JOIN area_members am ON am.area_id=o.area_id
-      WHERE o.id=t.outlet_id AND am.account_id=${actor.id})`;
+      WHERE o.public_id=t.outlet_id AND am.account_id=${actor.id})`;
   if (internalActor(actor)) return sql`t.status NOT IN ('approval_pending','approval_rejected')
     AND EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id=t.team_id AND tm.account_id=${actor.id})`;
   return sql`TRUE`;
 }
 
 export async function getTicket(tx: Executor, actor: Actor, id: string, lock = false, so = false) {
-  const ticket = await one<Ticket>(tx, sql`SELECT t.* FROM tickets t WHERE t.id=${id}::uuid
+  const ticket = await one<Ticket>(tx, sql`SELECT ${ticketColumns} FROM tickets t WHERE t.public_id=${id}::uuid
       AND ${ticketScope(actor, so)} ${lock ? sql`FOR UPDATE OF t` : sql``}`);
   ensure(ticket, 404, 'Tiket tidak ditemukan');
   return ticket;
@@ -49,15 +56,15 @@ export async function canSubmit(db: Executor, actor: Actor, requestedOutlet?: st
   if (actor.role === 'outlet') {
     ensure(!requestedOutlet || requestedOutlet === actor.outlet_id, 403, 'Outlet di luar cakupan');
     return { outlet: actor.outlet_id, department: null, area: (await one<{ area_id: string }>(db,
-      sql`SELECT area_id FROM outlets WHERE id=${actor.outlet_id}`))?.area_id ?? null };
+      sql`SELECT area_id FROM outlets WHERE public_id=${actor.outlet_id}`))?.area_id ?? null };
   }
   if (actor.role === 'office') {
-    ensure(!requestedOutlet, 403, 'Akun office memakai departemen sendiri');
+    ensure(!requestedOutlet && actor.department_id, 403, 'Akun office memakai departemen sendiri');
     return { outlet: null, department: actor.department_id, area: null };
   }
   if (actor.role === 'sa') {
     ensure(requestedOutlet, 400, 'Pilih outlet');
-    const outlet = await one<{ area_id: string }>(db, sql`SELECT area_id FROM outlets WHERE id=${requestedOutlet}`);
+    const outlet = await one<{ area_id: string }>(db, sql`SELECT area_id FROM outlets WHERE public_id=${requestedOutlet}`);
     ensure(outlet && actor.areas.includes(outlet.area_id), 403, 'Outlet di luar area tugas');
     return { outlet: requestedOutlet, department: null, area: outlet.area_id };
   }
@@ -71,9 +78,9 @@ export function canCorrect(actor: Actor, ticket: Ticket) {
 }
 
 export async function categoryFor(db: Executor, id: string, area: string | null, requireEnabled = true) {
-  const category = await one<Category>(db, sql`SELECT c.id,c.kind,c.name,c.default_priority,c.photo_required,c.form_fields,
+  const category = await one<Category>(db, sql`SELECT c.public_id AS id,c.kind,c.name,c.default_priority,c.photo_required,c.form_fields,c.audience,
     coalesce(r.team_id,c.team_id) AS team_id FROM categories c LEFT JOIN category_area_routes r
-    ON r.category_id=c.id AND r.area_id=${area} WHERE c.id=${id} AND (${!requireEnabled} OR c.enabled)`);
+    ON r.category_id=c.public_id AND r.area_id=${area} WHERE c.public_id=${id} AND (${!requireEnabled} OR c.enabled)`);
   ensure(category, 400, 'Kategori tidak tersedia');
   return category;
 }
@@ -91,18 +98,18 @@ export async function validateDraft(db: Executor, actor: Actor, draftId: string 
     ensure(attachments.length === 0, 400, 'Bukti harus terikat pada draft unggahan');
     return [];
   }
-  const draft = await one<{ id: string }>(db, sql`SELECT id FROM ticket_drafts WHERE id=${draftId}::uuid
+  const draft = await one(db, sql`SELECT public_id FROM ticket_drafts WHERE public_id=${draftId}::uuid
     AND actor_key=${actorKey(actor)} AND outlet_id IS NOT DISTINCT FROM ${target.outlet}::text
     AND ticket_id IS NOT DISTINCT FROM ${target.ticket?.id ?? null}::uuid
     AND ticket_version IS NOT DISTINCT FROM ${target.ticket?.version ?? null}::integer
     AND expires_at>now() FOR UPDATE`);
   ensure(draft, 403, 'Draft tidak berlaku untuk tiket atau sesi ini');
   if (!attachments.length) return [];
-  const files = await rows<FileRow>(db, sql`SELECT * FROM attachments
-    WHERE id IN (${sql.join(attachments.map(id => sql`${id}::uuid`), sql`,`)})
+  const files = await rows<FileRow>(db, sql`SELECT ${fileColumns} FROM attachments
+    WHERE public_id IN (${sql.join(attachments.map(id => sql`${id}::uuid`), sql`,`)})
     AND purged_at IS NULL
     AND (draft_id=${draftId}::uuid OR (ticket_id=${target.ticket?.id ?? null}::uuid
-      AND EXISTS (SELECT 1 FROM revision_evidence re WHERE re.attachment_id=attachments.id
+      AND EXISTS (SELECT 1 FROM revision_evidence re WHERE re.attachment_id=attachments.public_id
         AND re.ticket_id=attachments.ticket_id AND re.revision=${target.ticket?.revision ?? null})))`);
   ensure(files.length === attachments.length, 403, 'Bukti tidak termasuk dalam draft atau revisi tiket ini');
   return files;
@@ -114,7 +121,7 @@ export async function recordRevision(db: Executor, ticketId: string, revision: n
   await db.execute(sql`INSERT INTO ticket_revisions (ticket_id,revision,submitted_by,form,void_no,replacement_no)
     VALUES (${ticketId}::uuid,${revision},${actorKey(actor)},${JSON.stringify(form)}::jsonb,${pos?.voidNo ?? null},${pos?.replacementNo ?? null})`);
   for (const file of files) {
-    await db.execute(sql`UPDATE attachments SET draft_id=NULL,ticket_id=${ticketId}::uuid WHERE id=${file.id}::uuid AND draft_id IS NOT NULL`);
+    await db.execute(sql`UPDATE attachments SET draft_id=NULL,ticket_id=${ticketId}::uuid WHERE public_id=${file.id}::uuid AND draft_id IS NOT NULL`);
     await db.execute(sql`INSERT INTO revision_evidence VALUES (${ticketId}::uuid,${revision},${file.id}::uuid)`);
   }
 }
@@ -123,14 +130,14 @@ export async function duplicateVoid(db: Executor, numbers: string[], excluded?: 
   if (!numbers.length) return false;
   const candidates = sql.join(numbers.map(value => sql`${value}`), sql`,`);
   const result = await one<{ found: boolean }>(db, sql`SELECT EXISTS(
-    SELECT 1 FROM ticket_revisions r JOIN tickets t ON t.id=r.ticket_id AND t.revision=r.revision
-    WHERE t.kind='void' AND t.status<>'cancelled' AND t.id IS DISTINCT FROM ${excluded ?? null}::uuid
+    SELECT 1 FROM ticket_revisions r JOIN tickets t ON t.public_id=r.ticket_id AND t.revision=r.revision
+    WHERE t.kind='void' AND t.status<>'cancelled' AND t.public_id IS DISTINCT FROM ${excluded ?? null}::uuid
       AND (r.void_no IN (${candidates}) OR r.replacement_no IN (${candidates}))) AS found`);
   return result?.found ?? false;
 }
 
 export async function audit(db: Executor, id: string, actor: string, event: string, detail: object = {}) {
-  await db.execute(sql`INSERT INTO ticket_events (id,ticket_id,actor_key,event_type,detail)
+  await db.execute(sql`INSERT INTO ticket_events (public_id,ticket_id,actor_key,event_type,detail)
     VALUES (${randomUUID()}::uuid,${id}::uuid,${actor},${event},${JSON.stringify(detail)}::jsonb)`);
 }
 
@@ -138,9 +145,9 @@ export async function notify(db: Executor, ticket: string, account: string | nul
   identity: string | null = null, email = true, approval?: { id: string; assigneeOnly: boolean }) {
   if (!account) return;
   const id = randomUUID();
-  await db.execute(sql`INSERT INTO notifications (id,account_id,outlet_identity_id,ticket_id,message,approval_id,approval_assignee_only)
+  await db.execute(sql`INSERT INTO notifications (public_id,account_id,outlet_identity_id,ticket_id,message,approval_id,approval_assignee_only)
     VALUES (${id}::uuid,${account},${identity},${ticket}::uuid,${message},${approval?.id ?? null}::uuid,${approval?.assigneeOnly ?? false})`);
-  if (email) await db.execute(sql`INSERT INTO outbox (id,notification_id) VALUES (${randomUUID()}::uuid,${id}::uuid)`);
+  if (email) await db.execute(sql`INSERT INTO outbox (public_id,notification_id) VALUES (${randomUUID()}::uuid,${id}::uuid)`);
 }
 
 export interface ApprovalRoute {
@@ -150,11 +157,11 @@ export interface ApprovalRoute {
 export async function approvalRoute(db: Executor, area: string | null) {
   return one<ApprovalRoute>(db, sql`SELECT a.primary_id,a.escalation_id,a.primary_unavailable,
     CASE WHEN (a.substitute_from IS NULL OR a.substitute_from<=now()) AND (a.substitute_until IS NULL OR a.substitute_until>now())
-      AND EXISTS (SELECT 1 FROM accounts ac JOIN area_members am ON am.account_id=ac.id
-        WHERE ac.enabled AND ac.role='sa' AND am.area_id=a.area_id AND ac.id=a.substitute_id)
+      AND EXISTS (SELECT 1 FROM accounts ac JOIN area_members am ON am.account_id=ac.public_id
+        WHERE ac.enabled AND ac.role='sa' AND am.area_id=a.area_id AND ac.public_id=a.substitute_id)
       THEN a.substitute_id END AS substitute_id
-    FROM approval_routes a JOIN accounts p ON p.id=a.primary_id AND p.enabled AND p.role='sa'
-    JOIN area_members m ON m.area_id=a.area_id AND m.account_id=p.id WHERE a.area_id=${area}`);
+    FROM approval_routes a JOIN accounts p ON p.public_id=a.primary_id AND p.enabled AND p.role='sa'
+    JOIN area_members m ON m.area_id=a.area_id AND m.account_id=p.public_id WHERE a.area_id=${area}`);
 }
 
 export async function initialStatus(db: Executor, actor: Actor, ticketId: string, revision: number, kind: TicketKind,
@@ -167,7 +174,7 @@ export async function initialStatus(db: Executor, actor: Actor, ticketId: string
   const assigned = route?.primary_unavailable ? route.substitute_id : route?.primary_id;
   const approvalId = randomUUID();
   await db.execute(sql`INSERT INTO approval_steps
-    (id,ticket_id,revision,assigned_to,assigned_at,escalation_to,status,is_substitute,due_at,delay_policy)
+    (public_id,ticket_id,revision,assigned_to,assigned_at,escalation_to,status,is_substitute,due_at,delay_policy)
     VALUES (${approvalId}::uuid,${ticketId}::uuid,${revision},${assigned ?? null},now(),
       ${route?.escalation_id ?? null},'pending',${Boolean(assigned && route?.primary_unavailable)},
       now()+${policy.reminder}*interval '1 minute',${JSON.stringify(policy)}::jsonb)`);

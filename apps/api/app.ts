@@ -7,7 +7,7 @@ import rateLimit from '@fastify/rate-limit';
 import staticFiles from '@fastify/static';
 import swagger from '@fastify/swagger';
 import { ZodError } from 'zod';
-import type { Database } from '../../db/database.js';
+import { assertCurrentSchema, type Database } from '../../db/database.js';
 import { authRoutes } from './auth.js';
 import { configurationRoutes } from './configuration.js';
 import { approvalRoutes } from './approvals.js';
@@ -17,6 +17,7 @@ import { ensure, HttpError } from './errors.js';
 import type { EvidenceStorage } from './storage.js';
 
 export async function createApp(db: Database, storage: EvidenceStorage, options: { logger?: boolean; web?: boolean } = {}) {
+  await assertCurrentSchema(db);
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 256 * 1024 });
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: Number(process.env.MAX_EVIDENCE_BYTES || 5 * 1024 * 1024),
