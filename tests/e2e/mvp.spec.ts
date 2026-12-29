@@ -136,6 +136,7 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await capture(crew, 'portal', info);
     await crew.getByRole('button', { name: 'Buat tiket', exact: true }).click();
     await crew.getByRole('button', { name: 'Void Transaksi', exact: true }).click();
+    await expect(crew.getByLabel('Pelapor', { exact: true })).toHaveValue('CONTOH Crew A');
     await expect(crew.getByRole('textbox', { name: 'Judul', exact: true })).toHaveCount(0);
     await crew.getByRole('combobox', { name: 'Jenis Void', exact: true }).selectOption('replace');
     const form = crew.locator('.form-panel form');
@@ -232,6 +233,7 @@ test('admin membuat akun office, pelapor mengoreksi solusi lalu mengonfirmasi, d
     for (const user of users) await configure('accounts', user);
     await login(office!, users[0]!.id, false, users[0]!.password);
     await office!.getByRole('button', { name: 'Buat tiket', exact: true }).click();
+    await expect(office!.getByLabel('Pelapor', { exact: true })).toHaveValue('CONTOH office-pelapor-e2e');
     await expect(office!.getByRole('textbox', { name: 'Departemen', exact: true })).toHaveValue('CONTOH Departemen Office E2E');
     const categories = office!.getByRole('combobox', { name: 'Kategori', exact: true });
     await expect(categories.getByRole('option')).toHaveCount(2);
@@ -245,6 +247,7 @@ test('admin membuat akun office, pelapor mengoreksi solusi lalu mengonfirmasi, d
     expect(submitted.status()).toBe(201);
     const submittedTicket = await submitted.json() as { id: string };
     await expect(office!.getByText('CONTOH Departemen Office E2E', { exact: false })).toBeVisible();
+    await expect(office!.locator('.ticket-meta').getByText('CONTOH office-pelapor-e2e', { exact: true })).toBeVisible();
     const privateLink = await office!.getByRole('img', { name: 'Bukti tiket' }).getAttribute('src');
     expect(privateLink).toBeTruthy();
 

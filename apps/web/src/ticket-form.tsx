@@ -167,6 +167,7 @@ export function TicketForm({ viewer, edit, onDone }: {
         </label>}
         {viewer.role === 'office' && <label>{copy.departemen}<input value={viewer.department_name ?? ''} readOnly />
         </label>}
+        <label>{copy.pelapor}<input value={edit?.reporter_name ?? viewer.crew_name ?? viewer.display_name} readOnly /></label>
         {isPos && <>
           <label>{copy.namaPic}<input name="pic" required maxLength={100} defaultValue={String(edit?.form.pic ?? viewer.crew_name ?? viewer.display_name)} /></label>
           <div className="date-time">
