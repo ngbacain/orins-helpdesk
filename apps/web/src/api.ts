@@ -17,12 +17,13 @@ export interface Ticket {
   assignee_id: string | null; outlet_id: string | null; title: string; description: string;
   priority: number; status: Status; category_id: string; kind: TicketKind;
   version: number; revision: number; created_at: string; solution: string | null;
-  outlet_name: string | null; department_name: string | null; category_name: string; assignee_name: string | null;
+  outlet_name: string | null; department_name: string | null; category_name: string; assignee_name: string | null; reporter_name: string;
 }
 export interface Evidence { id: string; slot: Slot; filename: string; purged_at?: string | null; supplemental?: boolean }
-export type TicketDetail = Ticket & { reporter_name: string; team_name: string; contact: string | null;
+export type TicketDetail = Ticket & { team_name: string; contact: string | null;
   category_fields: { key: string; label: string }[]; form: Record<string, unknown>; attachments: Evidence[] };
-export interface Approval { id: string; ticket_id: string; number: string; assigned_to: string | null; outlet_name: string; title: string; version: number; created_at: string }
+export interface Approval { id: string; ticket_id: string; number: string; assigned_to: string | null; outlet_name: string;
+  title: string; version: number; created_at: string; reporter_name: string }
 
 class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }

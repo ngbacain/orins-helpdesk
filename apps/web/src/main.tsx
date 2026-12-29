@@ -137,7 +137,9 @@ function TicketList({ select, title, workQueue }: { select: (id: string) => void
   }, [workQueue]);
   const ticketList = (items: Ticket[]) => <ul className="ticket-list">
     {items.map(ticket => <li key={ticket.id}><Button className="ticket-row" onPress={() => select(ticket.id)}>
-      <span><small>{ticket.number} · {jakarta.format(new Date(ticket.created_at))}</small><strong>{ticket.title}</strong></span>
+      <span><small>{ticket.number} · {jakarta.format(new Date(ticket.created_at))}</small><strong>{ticket.title}</strong>
+        {workQueue && <small>{copy.pelapor}: {ticket.reporter_name}</small>}
+      </span>
       <TicketState ticket={ticket} />
     </Button></li>)}
   </ul>;
@@ -175,11 +177,12 @@ function TicketList({ select, title, workQueue }: { select: (id: string) => void
     </div>}
     {workQueue && layout === 'table' && tickets.length > 0 && <div className="table-wrap">
       <table><caption className="sr-only">{copy.daftarAntreanIt}</caption><thead><tr><th scope="col">{copy.tiket}</th><th scope="col">{copy.outletDepartemen}</th>
-        <th scope="col">{copy.kategori}</th><th scope="col">{copy.petugas}</th><th scope="col">{copy.umur}</th><th scope="col">{copy.status}</th>
+        <th scope="col">{copy.pelapor}</th><th scope="col">{copy.kategori}</th><th scope="col">{copy.petugas}</th>
+        <th scope="col">{copy.umur}</th><th scope="col">{copy.status}</th>
         <th scope="col">{copy.prioritas}</th></tr></thead><tbody>
         {tickets.map(ticket => <tr key={ticket.id}><td><small>{ticket.number}</small>
           <Button className="button quiet ticket-link" onPress={() => select(ticket.id)}>{ticket.title}</Button>
-        </td><td>{ticket.outlet_name ?? ticket.department_name ?? '—'}</td><td>{ticket.category_name}</td>
+        </td><td>{ticket.outlet_name ?? ticket.department_name ?? '—'}</td><td>{ticket.reporter_name}</td><td>{ticket.category_name}</td>
           <td>{ticket.assignee_name ?? copy.belumDitugaskan}</td><td>{ticketAge(ticket.created_at)}</td>
           <td><TicketIcon status={ticket.status} />{statusLabels[ticket.status]}</td>
           <td><TicketIcon priority={ticket.priority} />P{ticket.priority}</td></tr>)}
@@ -420,7 +423,7 @@ function Queue({ select }: { select: (id: string) => void }) {
     {!items && !error && <p role="status">{copy.memuatApproval}</p>}
     {items?.length === 0 && <p className="panel">{copy.tidakAdaPengajuanYangMenungguApproval}</p>}
     <ul className="ticket-list">{items?.map(item => <li key={item.id}><Button className="ticket-row" onPress={() => select(item.ticket_id)}>
-      <span><small>{item.number} · {item.outlet_name}</small><strong>{item.title}</strong></span>
+      <span><small>{item.number} · {item.outlet_name}</small><strong>{item.title}</strong><small>{copy.pelapor}: {item.reporter_name}</small></span>
       <span className="chip">{copy.menungguApproval}</span>
     </Button></li>)}</ul>
   </section>;

@@ -159,7 +159,7 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     const sa = await saContext.newPage();
     await login(sa, 'sa-a');
     await sa.getByRole('button', { name: 'Approval', exact: true }).click();
-    await expect(sa.getByRole('button', { name: /Void Transaksi · SM90001/ })).toBeVisible();
+    await expect(sa.getByRole('button', { name: /Void Transaksi · SM90001.*Pelapor: CONTOH Crew A/ })).toBeVisible();
     await capture(sa, 'approval', info);
     await sa.getByRole('button', { name: /Void Transaksi · SM90001/ }).click();
     await sa.getByRole('button', { name: 'Setujui', exact: true }).click();
@@ -168,10 +168,13 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
 
     const supervisor = await itContext.newPage();
     await login(supervisor, 'it-supervisor');
-    await expect(supervisor.getByRole('button', { name: /Void Transaksi · SM90001/ })).toBeVisible();
+    await expect(supervisor.getByRole('columnheader', { name: 'Pelapor' })).toBeVisible();
+    await expect(supervisor.getByRole('row', { name: /Void Transaksi · SM90001/ })
+      .getByRole('cell', { name: 'CONTOH Crew A', exact: true })).toBeVisible();
     await capture(supervisor, 'antrean-it', info);
     await supervisor.getByRole('button', { name: 'Kanban', exact: true }).click();
     await expect(supervisor.getByRole('heading', { name: 'Baru', exact: true })).toBeVisible();
+    await expect(supervisor.getByRole('button', { name: /Void Transaksi · SM90001.*Pelapor: CONTOH Crew A/ })).toBeVisible();
     await supervisor.getByRole('button', { name: 'Tabel', exact: true }).click();
     await supervisor.getByRole('button', { name: /Void Transaksi · SM90001/ }).click();
     await supervisor.getByRole('button', { name: 'Tugaskan', exact: true }).click();
@@ -257,6 +260,8 @@ test('admin membuat akun office, pelapor mengoreksi solusi lalu mengonfirmasi, d
     expect((await peer!.request.get(privateLink!)).status()).toBe(404);
 
     await login(supervisor!, 'it-supervisor');
+    await expect(supervisor!.getByRole('row', { name: /CONTOH Printer Office E2E/ })
+      .getByRole('cell', { name: 'CONTOH office-pelapor-e2e', exact: true })).toBeVisible();
     await supervisor!.getByRole('button', { name: 'CONTOH Printer Office E2E', exact: true }).click();
     await supervisor!.getByRole('button', { name: 'Tugaskan', exact: true }).click();
     await supervisor!.getByRole('combobox', { name: 'Agent IT', exact: true }).selectOption('agent');

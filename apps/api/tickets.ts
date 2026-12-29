@@ -7,7 +7,8 @@ import { idSchema, priorityFor, resubmitInput, statuses, ticketInput, transition
 import { actorKey, consumeSo, currentActor, internalActor } from './auth.js';
 import { ensure } from './errors.js';
 import { audit, canCorrect, canSubmit, categoryFor, duplicateVoid, getTicket, getWorkflow, idempotent, initialStatus,
-  notify, notifyTeam, notifyTicketReporter, recordRevision, ticketColumns, ticketScope, validateDraft, validateFields, type Ticket } from './ticket-data.js';
+  notify, notifyTeam, notifyTicketReporter, recordRevision, reporterJoins, reporterName, ticketColumns, ticketScope,
+  validateDraft, validateFields, type Ticket } from './ticket-data.js';
 import { activeStatuses, isPos, nextStatus, validateTicket } from './ticket-domain.js';
 
 const idParams = z.object({ id: uid });
@@ -36,9 +37,10 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
       const [at, id] = query.before.split('|');
       cursor = { at: z.string().regex(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d{1,6})?\+\d\d(?::\d\d)?$/).parse(at), id: uid.parse(id) };
     }
-    const tickets = await rows<Ticket & { cursor_time: string; outlet_name: string | null; category_name: string }>(db,
+    const tickets = await rows<Ticket & { cursor_time: string; outlet_name: string | null; category_name: string; reporter_name: string }>(db,
       sql`SELECT ${ticketColumns},to_char(t.created_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US') || '+00' AS cursor_time,
-        o.name AS outlet_name,d.name AS department_name,c.name AS category_name,a.display_name AS assignee_name FROM tickets t
+        o.name AS outlet_name,d.name AS department_name,c.name AS category_name,a.display_name AS assignee_name,${reporterName} FROM tickets t
+        ${reporterJoins}
         LEFT JOIN outlets o ON o.public_id=t.outlet_id LEFT JOIN departments d ON d.public_id=t.department_id
         JOIN categories c ON c.public_id=t.category_id
         LEFT JOIN accounts a ON a.public_id=t.assignee_id
@@ -118,12 +120,12 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
     const ticket = await getTicket(db, actor, id);
     const location = await one<Record<string, unknown>>(db, sql`
       SELECT o.name AS outlet_name,d.name AS department_name,c.name AS category_name,c.form_fields AS category_fields,
-        coalesce(i.display_name,reporter.display_name) AS reporter_name,tm.name AS team_name,assigned.display_name AS assignee_name
+        ${reporterName},tm.name AS team_name,assigned.display_name AS assignee_name
       FROM tickets t
+      ${reporterJoins}
       LEFT JOIN outlets o ON o.public_id=t.outlet_id LEFT JOIN departments d ON d.public_id=t.department_id
       JOIN categories c ON c.public_id=t.category_id JOIN teams tm ON tm.public_id=t.team_id
-      JOIN accounts reporter ON reporter.public_id=t.account_id
-      LEFT JOIN outlet_identities i ON i.public_id=t.outlet_identity_id LEFT JOIN accounts assigned ON assigned.public_id=t.assignee_id
+      LEFT JOIN accounts assigned ON assigned.public_id=t.assignee_id
       WHERE t.public_id=${id}::uuid`);
     const form = await one<{ form: unknown }>(db, sql`SELECT form FROM ticket_revisions WHERE ticket_id=${id}::uuid AND revision=${ticket.revision}`);
     const attachments = await rows(db, sql`SELECT a.public_id AS id,a.slot,a.filename,a.file_type,a.purged_at,

@@ -157,12 +157,25 @@ it('A6 detail dan pencarian tetap tersaring sesuai cakupan IT', async () => {
     team_name: 'CONTOH IT Ops', assignee_name: null, contact: incident.contact,
   });
   expect((await request('GET', `/tickets?q=${number}&outletId=outlet-a&assignment=unassigned`, agent)).json().items)
-    .toEqual([expect.objectContaining({ id })]);
+    .toEqual([expect.objectContaining({ id, reporter_name: 'CONTOH Crew A' })]);
   expect((await request('GET', `/tickets?q=${number}&outletId=outlet-b`, agent)).json().items).toEqual([]);
   expect((await request('GET', '/tickets?q=CONTOH%20Outlet%20A', agent)).json().items).toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
   status(await request('POST', `/tickets/${id}/assignments`, supervisor, { assigneeId: 'agent', version: 1 }), 200);
   expect((await request('GET', `/tickets?q=${number}&assignment=mine`, agent)).json().items)
     .toEqual([expect.objectContaining({ id, assignee_name: 'CONTOH agent' })]);
+});
+
+it('daftar approval menampilkan pelapor hanya pada pengajuan dalam area SA', async () => {
+  const crew = await login('outlet-a', 'crew-a');
+  const submitted = await request('POST', '/tickets', crew, menu);
+  status(submitted, 201);
+  const ticketId = submitted.json().id;
+  const areaA = await request('GET', '/approvals', await login('sa-a'));
+  status(areaA, 200);
+  expect(areaA.json()).toContainEqual(expect.objectContaining({ ticket_id: ticketId, reporter_name: 'CONTOH Crew A' }));
+  const areaB = await request('GET', '/approvals', await login('sa-b'));
+  status(areaB, 200);
+  expect(areaB.json()).not.toContainEqual(expect.objectContaining({ ticket_id: ticketId }));
 });
 
 it('B6 pengguna dapat mengganti kredensial, dan SO harus mengganti PIN awal', async () => {

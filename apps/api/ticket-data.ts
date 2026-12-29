@@ -29,6 +29,9 @@ export const ticketColumns = sql`t.public_id AS id,t.number,t.account_id,t.outle
   t.category_id,t.team_id,t.assignee_id,t.title,t.description,t.kind,t.priority,t.status,t.version,t.revision,t.closed_at,
   t.solution,t.created_at,t.updated_at,t.happened_at,t.first_response_at,t.resolved_at,t.close_due_at,t.terminal_at,
   t.evidence_hold,t.impact,t.urgency,t.contact,t.source`;
+export const reporterName = sql`coalesce(identity.display_name,reporter.display_name) AS reporter_name`;
+export const reporterJoins = sql`JOIN accounts reporter ON reporter.public_id=t.account_id
+  LEFT JOIN outlet_identities identity ON identity.public_id=t.outlet_identity_id`;
 export const fileColumns = sql`public_id AS id,storage_key,slot,file_type,filename,draft_id,ticket_id,purged_at`;
 
 export function ticketScope(actor: Actor, allowOutletSession = false) {

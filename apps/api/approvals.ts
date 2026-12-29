@@ -5,7 +5,7 @@ import { one, rows, type Database, type Executor } from '../../db/database.js';
 import { approvalPolicy, idSchema, uid } from '../../packages/contracts.js';
 import { actorKey, currentActor } from './auth.js';
 import { ensure } from './errors.js';
-import { approvalRoute, audit, eligibleAreaSupervisor, getTicket, notify, notifyTeam } from './ticket-data.js';
+import { approvalRoute, audit, eligibleAreaSupervisor, getTicket, notify, notifyTeam, reporterJoins, reporterName } from './ticket-data.js';
 
 export interface Approval {
   id: string; ticket_id: string; revision: number; assigned_to: string | null; escalation_to: string | null;
@@ -34,7 +34,8 @@ export function approvalRoutes(app: FastifyInstance, db: Database) {
     const actor = await currentActor(db, request);
     ensure(actor.role === 'sa' || actor.role === 'admin', 403, 'Tidak memiliki akses ke antrean approval');
     return rows(db, sql`SELECT a.public_id AS id,a.ticket_id,a.assigned_to,a.created_at,a.is_substitute,t.number,t.title,t.version,
-      o.name AS outlet_name, o.area_id FROM approval_steps a JOIN tickets t ON t.public_id=a.ticket_id
+      o.name AS outlet_name,o.area_id,${reporterName} FROM approval_steps a JOIN tickets t ON t.public_id=a.ticket_id
+      ${reporterJoins}
       JOIN outlets o ON o.public_id=t.outlet_id WHERE a.status='pending' AND t.status='approval_pending' AND t.revision=a.revision
       AND (${actor.role === 'admin'} OR EXISTS (SELECT 1 FROM area_members m WHERE m.area_id=o.area_id AND m.account_id=${actor.id}))
       ORDER BY a.created_at LIMIT 100`);
