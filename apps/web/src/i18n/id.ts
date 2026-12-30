@@ -13,6 +13,11 @@ export const exceptionLabels = { no_driver: 'Tidak dapat driver', rain: 'Hujan',
 export const unreadNotificationsLabel = (count: number) => `Notifikasi, ${count} belum dibaca`;
 
 export const copy = {
+  temaGelap: 'Tema gelap',
+  dukunganItOrins: 'Dukungan IT untuk outlet dan kantor Orins.',
+  pantauTiketOutlet: 'Pantau laporan dan pengajuan outlet Anda.',
+  laporkanGangguanIt: 'Perlu bantuan IT untuk outlet?',
+  daftarTiket: 'Daftar tiket',
   bahasa: 'Bahasa',
   cekMasuk: 'Memeriksa…',
   sedangMengirim: 'Mengirim…',

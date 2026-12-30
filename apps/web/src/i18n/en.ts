@@ -1,6 +1,11 @@
 import type { copy as indonesian } from './id.js';
 
 export const english: Record<keyof typeof indonesian, string> = {
+  temaGelap: 'Dark theme',
+  dukunganItOrins: 'IT support for Orins outlets and offices.',
+  pantauTiketOutlet: 'Track your outlet’s tickets and requests.',
+  laporkanGangguanIt: 'Need IT help for your outlet?',
+  daftarTiket: 'Ticket list',
   bahasa: 'Language',
   cekMasuk: 'Signing in…',
   sedangMengirim: 'Submitting…',

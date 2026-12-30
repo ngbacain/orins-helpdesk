@@ -36,7 +36,7 @@ async function capture(page: Page, name: string, info: TestInfo) {
 
 async function checkContrast(page: Page) {
   const ratios = await page.evaluate(() => {
-    const theme = getComputedStyle(document.documentElement);
+    const theme = getComputedStyle(document.body);
     const luminance = (token: string) => {
       const hex = theme.getPropertyValue(token).trim().slice(1);
       const rgb = [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255)
@@ -147,7 +147,7 @@ test('bahasa Inggris dapat dipilih sebelum masuk dan bahasa Indonesia dari profi
     await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
     await expect(page.getByRole('heading', { name: 'Sign in to Orins Helpdesk' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    expect(await page.evaluate(async () => (await document.fonts.load('16px "Plus Jakarta Sans Variable"')).length)).toBeGreaterThan(0);
+    expect(await page.evaluate(async () => (await document.fonts.load('16px "Lexend Variable"')).length)).toBeGreaterThan(0);
     await page.getByLabel('Email', { exact: true }).fill('agent@contoh.invalid');
     await page.getByLabel('Password', { exact: true }).fill(fixture.credentials.password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -254,6 +254,48 @@ test('antrean IT tetap selebar 360 px sebelum React menerima perubahan breakpoin
   } finally { await page.close(); }
 });
 
+test('glass pada login dan beranda crew mendukung dua tema dan HP tanpa blur', async ({ browser }, info) => {
+  const page = await browser.newPage({
+    baseURL: fixture.url, viewport: { width: 1440, height: 920 }, colorScheme: 'dark', reducedMotion: 'reduce',
+  });
+  try {
+    const theme = page.getByRole('button', { name: 'Tema gelap', exact: true });
+    const captureGlass = async (screen: string, surface: string, appearance: 'light' | 'dark') => {
+      for (const width of [360, 1440]) {
+        await page.setViewportSize({ width, height: 920 });
+        await expect(page.locator('body')).toHaveCSS('color-scheme', appearance);
+        if (width === 360) await expect(page.locator(surface)).toHaveCSS('backdrop-filter', 'none');
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await checkContrast(page);
+        await page.screenshot({ path: info.outputPath(`${screen}-${width}-${appearance}.png`), animations: 'disabled' });
+      }
+    };
+    await page.goto('/');
+    await expect(theme).toHaveAttribute('aria-pressed', 'false');
+    await captureGlass('login', '.glass-login-layout', 'light');
+    await theme.click();
+    await captureGlass('login', '.glass-login-layout', 'dark');
+    await theme.click();
+    await login(page, 'outlet-a', true);
+    for (const title of ['CONTOH Printer struk tidak mencetak', 'CONTOH Koneksi kasir terputus', 'CONTOH Tablet pesanan perlu diperiksa']) {
+      const result = await page.request.post('/api/v1/tickets', {
+        headers: { 'Idempotency-Key': title.replaceAll(' ', '-') },
+        data: { categoryId: 'outlet-incident', title, description: 'CONTOH laporan outlet' },
+      });
+      expect(result.status()).toBe(201);
+    }
+    await page.reload();
+    await expect(page.getByRole('button', { name: /CONTOH Printer struk tidak mencetak/ })).toBeVisible();
+    await expect(theme).toHaveAttribute('aria-pressed', 'false');
+    await captureGlass('crew', '.crew-intro', 'light');
+    await theme.click();
+    await captureGlass('crew', '.crew-intro', 'dark');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+    await expect(page.locator('.crew-intro')).toHaveCSS('backdrop-filter', 'none');
+  } finally { await page.close(); }
+});
+
 test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmasi', async ({ browser }, info) => {
   test.setTimeout(120000);
   const outletContext = await browser.newContext({ baseURL: fixture.url, viewport: { width: 360, height: 800 }, colorScheme: 'dark' });
@@ -274,9 +316,9 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await expect(crew.getByRole('menuitem', { name: /Tema (gelap|terang)/ })).toHaveCount(0);
     await crew.keyboard.press('Escape');
     await crew.setViewportSize({ width: 1440, height: 920 });
-    await expect(crew.getByRole('button', { name: /Tema (gelap|terang)/ })).toHaveCount(0);
-    const contentBounds = await crew.locator('.shell main section').boundingBox();
-    expect(contentBounds!.x + contentBounds!.width).toBeGreaterThanOrEqual(1420);
+    await expect(crew.getByRole('button', { name: 'Tema gelap', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    const contentBounds = await crew.locator('.crew-board').boundingBox();
+    expect(contentBounds!.width).toBeGreaterThanOrEqual(1200);
     await crew.setViewportSize({ width: 360, height: 800 });
     await capture(crew, 'portal', info);
     await crew.getByRole('button', { name: 'Buat tiket', exact: true }).click();

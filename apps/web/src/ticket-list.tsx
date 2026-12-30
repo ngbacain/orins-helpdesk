@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Columns3, Ellipsis, List } from 'lucide-react';
+import { Columns3, Ellipsis, List, Plus } from 'lucide-react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { statuses } from '../../../packages/ticket-values.js';
 import { api, errorMessage, jakarta, type Ticket } from './api.js';
@@ -9,7 +9,10 @@ import { ticketGroupFor, ticketGroupIds, ticketGroups, type TicketGroup } from '
 import { TicketIcon, TicketState } from './ticket-status.js';
 import { ChoiceSelect, ErrorLine, SearchPicker, Segmented, TicketSearch, icon } from './ui.js';
 
-export function TicketList({ select, title, workQueue }: { select: (id: string) => void; title: string; workQueue: boolean }) {
+export function TicketList({ select, title, workQueue, crewHome }: {
+  select: (id: string) => void; title: string; workQueue: boolean;
+  crewHome?: { name: string; createTicket: () => void };
+}) {
   const scope = useRef<HTMLElement>(null);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [group, setGroup] = useState<TicketGroup | 'all'>('all');
@@ -56,9 +59,20 @@ export function TicketList({ select, title, workQueue }: { select: (id: string) 
     </Button></ListItemMotion>)}
   </ul>;
   const lanes = ticketGroupIds.map(id => ({ id, tickets: shownTickets.filter(ticket => ticketGroupFor[ticket.status] === id) }));
-  return <section ref={scope}>
+  return <section ref={scope} className={crewHome ? 'crew-board' : undefined}>
     <RevealOnHome scope={scope} />
-    <div className="section-title"><h1 data-home-reveal="">{title}</h1>
+    {crewHome && <div className="crew-overview">
+      <div className="glass-card crew-intro">
+        <div data-home-reveal=""><p>{crewHome.name}</p><h1>{title}</h1></div>
+        <p className="crew-intro-description">{copy.pantauTiketOutlet}</p>
+      </div>
+      <div className="glass-card crew-create">
+        <p>{copy.laporkanGangguanIt}</p>
+        <Button className="button primary" onPress={crewHome.createTicket}><Plus {...icon} />{copy.buatTiket}</Button>
+      </div>
+    </div>}
+    <div className={crewHome ? 'glass-card crew-tickets' : undefined}>
+    <div className="section-title">{crewHome ? <h2>{copy.daftarTiket}</h2> : <h1 data-home-reveal="">{title}</h1>}
       <ChoiceSelect label={copy.status} value={group} onChange={value => setGroup(ticketGroupIds.find(id => id === value) ?? 'all')}
         items={[{ id: 'all', name: copy.semuaStatus }, ...ticketGroupIds.map(id => ({ id, name: ticketGroups[id] }))]} />
     </div>
@@ -109,6 +123,7 @@ export function TicketList({ select, title, workQueue }: { select: (id: string) 
       </tbody></table>
     </div>}
     {next && <Button className="button" isDisabled={loading} onPress={() => void load(next)}>{copy.muatLagi}</Button>}
+    </div>
   </section>;
 }
 

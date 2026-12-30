@@ -1,5 +1,5 @@
 import { changeLanguage, channelLabels, copy, exceptionLabels, language, locale, menuScopeLabels, notificationText, statusLabels, unreadNotificationsLabel, voidKindLabels } from './i18n/index.js';
-import { lazy, StrictMode, Suspense, useEffect, useState, type FormEvent } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useLayoutEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Dialog, DialogTrigger, Heading, I18nProvider, Menu, MenuItem, MenuSection, MenuTrigger, Popover } from 'react-aria-components';
 import { ArrowRight, Bell, ClipboardCheck, Ellipsis, ListTodo, Plus, Search, Settings2, UserRound } from 'lucide-react';
@@ -8,10 +8,13 @@ import { api, errorMessage, jakarta, type Approval, type Identity, type TicketDe
 import { compress } from './evidence.js';
 import { Credentials } from './credentials.js';
 import { TicketState } from './ticket-status.js';
+import { GlassThemeButton, type GlassTheme } from './glass-theme.js';
 import { ChoiceSelect, ErrorLine, ResponsiveSelect, SearchPicker, TicketSearch, icon, useMobile } from './ui.js';
 import { AnimatePresence, AppMotion, ButtonMotion as Button, ListItemMotion, ModalMotion, ScreenMotion, useDesktopScroll } from './animation.js';
 import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/lexend';
 import './style.css';
+import './glass.css';
 
 const TicketForm = lazy(() => import('./ticket-form.js').then(module => ({ default: module.TicketForm })));
 const TicketList = lazy(() => import('./ticket-list.js').then(module => ({ default: module.TicketList })));
@@ -35,7 +38,7 @@ function applyLightColors() {
 }
 applyLightColors();
 
-function Login({ onDone }: { onDone: () => Promise<void> }) {
+function Login({ onDone, theme, toggle }: { onDone: () => Promise<void>; theme: GlassTheme; toggle: () => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function login(event: FormEvent<HTMLFormElement>) {
@@ -47,15 +50,25 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
     } catch (error) { setError(errorMessage(error)); }
     finally { setBusy(false); }
   }
-  return <main className="signed-out">
-    <section className="panel login">
-      <img className="login-logo" src={orinsLogo} alt={copy.martabakPizzaOrins} width="1280" height="800" />
-      <label className="login-language">{copy.bahasa}
-        <select value={language} onChange={event => changeLanguage(event.target.value === 'en' ? 'en' : 'id')}>
-          <option value="id" lang="id">Bahasa Indonesia</option>
-          <option value="en" lang="en">English</option>
-        </select>
-      </label>
+  return <main className="signed-out glass-login">
+    <div className="glass-login-layout">
+      <div className="glass-login-brand">
+        <div className="glass-logo-tile">
+          <img className="login-logo" src={orinsLogo} alt={copy.martabakPizzaOrins} width="1280" height="800" />
+        </div>
+        <p className="glass-login-name">{copy.orinsHelpdesk}</p>
+        <p className="glass-login-description">{copy.dukunganItOrins}</p>
+      </div>
+      <section className="panel login">
+        <div className="glass-login-controls">
+          <label className="login-language"><span className="sr-only">{copy.bahasa}</span>
+            <select value={language} onChange={event => changeLanguage(event.target.value === 'en' ? 'en' : 'id')}>
+              <option value="id" lang="id">Bahasa Indonesia</option>
+              <option value="en" lang="en">English</option>
+            </select>
+          </label>
+          <GlassThemeButton theme={theme} toggle={toggle} />
+        </div>
       <h1>{copy.masukKeOrinsHelpdesk}</h1>
       <form onSubmit={login}>
         <label>{copy.email}<input name="email" type="email" autoComplete="username" required /></label>
@@ -63,7 +76,8 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
         <ErrorLine message={error} />
         <Button className="button primary" type="submit" isDisabled={busy}>{busy ? copy.cekMasuk : copy.masuk}</Button>
       </form>
-    </section>
+      </section>
+    </div>
   </main>;
 }
 
@@ -396,6 +410,21 @@ function Application() {
   const [unread, setUnread] = useState(0);
   const [palette, setPalette] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
+  const [glassTheme, setGlassTheme] = useState<GlassTheme>(() => localStorage.getItem('orins-glass-theme') === 'dark' ? 'dark' : 'light');
+  const crewHome = viewer?.role === 'outlet' && viewer.identity_role === 'crew' && Boolean(viewer.crew_id)
+    && !viewer.pin_change_required && !pickIdentity && page === 'tickets';
+  const glassScreen = !viewer ? 'login' : crewHome ? 'crew' : undefined;
+  useLayoutEffect(() => {
+    if (!glassScreen) return;
+    document.body.dataset.glassScreen = glassScreen;
+    document.body.dataset.glassTheme = glassTheme;
+    return () => { delete document.body.dataset.glassScreen; delete document.body.dataset.glassTheme; };
+  }, [glassScreen, glassTheme]);
+  function toggleGlassTheme() {
+    const next = glassTheme === 'light' ? 'dark' : 'light';
+    localStorage.setItem('orins-glass-theme', next);
+    setGlassTheme(next);
+  }
   const mobile = useMobile();
   useDesktopScroll(Boolean(viewer));
   const workQueue = viewer?.role === 'it_supervisor' || viewer?.role === 'agent';
@@ -442,7 +471,7 @@ function Application() {
     catch (error) { setError(errorMessage(error)); }
   }
   if (viewer === undefined) return <main className="signed-out"><p role="status">{copy.memuatAplikasi}</p></main>;
-  if (!viewer) return <ScreenMotion><Login onDone={who} /></ScreenMotion>;
+  if (!viewer) return <ScreenMotion><Login onDone={who} theme={glassTheme} toggle={toggleGlassTheme} /></ScreenMotion>;
   const identify = viewer.role === 'outlet' && (pickIdentity || !viewer.crew_id);
   const mustChangePin = viewer.pin_change_required && !identify;
   const canNavigate = !identify && !mustChangePin;
@@ -450,10 +479,15 @@ function Application() {
   const nav = [{ id: 'tickets', label: copy.tiket, glyph: ListTodo },
     ...(['sa', 'admin'].includes(viewer.role) ? [{ id: 'approval', label: copy.approval, glyph: ClipboardCheck }] : []),
     ...(viewer.role === 'admin' ? [{ id: 'admin', label: 'Admin', glyph: Settings2 }] : [])];
+  const navigation = canNavigate && <nav aria-label={copy.navigasiUtama}>
+    {nav.map(item => <Button key={item.id} className="nav-button" aria-current={item.id === page ? 'page' : undefined}
+      onPress={() => navigate(item.id)}><item.glyph {...icon} /><span>{item.label}</span></Button>)}
+  </nav>;
   return <>
     <header><div className="app-bar"><Button className="brand" onPress={() => navigate('tickets')}>
       <img className="header-logo" src={orinsLogo} alt="" width="1280" height="800" />{copy.orinsHelpdesk}
     </Button>
+      {crewHome && navigation}
       <div className="header-actions">
         {showPalette && <Button className="button command-trigger" onPress={() => { setPaletteQuery(''); setPalette(true); }}>
           <Search {...icon} />{copy.cariPerintah}<kbd>Ctrl K</kbd>
@@ -467,6 +501,7 @@ function Application() {
             <NotificationPreview openInbox={() => navigate('inbox')} />
           </Popover>
         </DialogTrigger>}
+        {crewHome && <GlassThemeButton theme={glassTheme} toggle={toggleGlassTheme} />}
         <MenuTrigger>
           <Button className="icon-button account-trigger" aria-label={copy.akunSaya}>
             <span className="account-avatar"><UserRound {...icon} /></span>
@@ -488,17 +523,15 @@ function Application() {
         </MenuTrigger>
       </div></div></header>
     <div className="shell">
-      {canNavigate && <nav aria-label={copy.navigasiUtama}>
-        {nav.map(item => <Button key={item.id} className="nav-button" aria-current={item.id === page ? 'page' : undefined}
-          onPress={() => navigate(item.id)}><item.glyph {...icon} /><span>{item.label}</span></Button>)}
-      </nav>}
+      {!crewHome && navigation}
       <main>
         <ErrorLine message={error} />
         <ScreenMotion key={identify ? 'identity' : mustChangePin ? 'pin' : page + id}>
         <Suspense fallback={<p role="status">{page === 'tickets' ? copy.memuatTiket : copy.memuatFormulir}</p>}>{identify ? <Identify onDone={who} /> :
           mustChangePin || page === 'credentials' ? <Credentials viewer={viewer} onPinChanged={who}
             onPasswordChanged={() => { setUnread(0); setViewer(null); }} /> : <>
-          {page === 'tickets' && <TicketList select={select} workQueue={workQueue} title={workQueue ? copy.antreanIt : copy.tiket} />}
+          {page === 'tickets' && <TicketList select={select} workQueue={workQueue} title={workQueue ? copy.antreanIt : copy.tiket}
+            crewHome={crewHome ? { name: viewer.crew_name ?? viewer.display_name, createTicket: () => navigate('new') } : undefined} />}
           {page === 'new' && <TicketForm viewer={viewer} onDone={select} />}
           {page === 'detail' && <TicketView key={id} id={id} viewer={viewer} warning={duplicate} onDone={select} />}
           {page === 'approval' && <Queue select={select} />}
@@ -508,7 +541,7 @@ function Application() {
         </ScreenMotion>
       </main>
     </div>
-    {canCreate && !mustChangePin && page !== 'new' && <Button className="button primary fab" onPress={() => navigate('new')}><Plus {...icon} />{copy.buatTiket}</Button>}
+    {canCreate && !mustChangePin && !crewHome && page !== 'new' && <Button className="button primary fab" onPress={() => navigate('new')}><Plus {...icon} />{copy.buatTiket}</Button>}
     <AnimatePresence>{showPalette && palette && <ModalMotion key="palette" isOpen onOpenChange={setPalette} isDismissable className="modal command-modal">
       <Dialog className="panel dialog"><Heading slot="title">{copy.pintasanIt}</Heading>
         <TicketSearch value={paletteQuery} setValue={setPaletteQuery} select={select} autoFocus />
