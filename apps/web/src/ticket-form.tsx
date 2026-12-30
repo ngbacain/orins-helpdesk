@@ -163,7 +163,7 @@ export function TicketForm({ viewer, edit, onDone }: {
   }
 
   if (initial) return <p role="status">{copy.memuatFormulir}</p>;
-  return <section className="panel form-panel workspace-form">
+  return <section className="panel form-panel workspace-form ticket-entry">
     <h1>{edit ? copy.koreksiPengajuan : copy.buatTiket}</h1>
     {mobile && <>
       <ol className="form-steps" aria-label={copy.kategoriPengajuan}>

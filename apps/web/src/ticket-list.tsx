@@ -59,7 +59,7 @@ export function TicketList({ select, title, workQueue, crewHome }: {
     </Button></ListItemMotion>)}
   </ul>;
   const lanes = ticketGroupIds.map(id => ({ id, tickets: shownTickets.filter(ticket => ticketGroupFor[ticket.status] === id) }));
-  return <section ref={scope} className={crewHome ? 'crew-board' : undefined}>
+  return <section ref={scope} className={crewHome ? 'crew-board' : 'workspace-board'}>
     <RevealOnHome scope={scope} />
     {crewHome && <div className="crew-overview">
       <div className="glass-card crew-intro">
@@ -71,7 +71,8 @@ export function TicketList({ select, title, workQueue, crewHome }: {
         <Button className="button primary" onPress={crewHome.createTicket}><Plus {...icon} />{copy.buatTiket}</Button>
       </div>
     </div>}
-    <div className={crewHome ? 'glass-card crew-tickets' : undefined}>
+    <div className={crewHome ? 'glass-card crew-tickets' : 'panel workspace-tickets'}>
+    <div className={workQueue ? 'workspace-filters' : undefined}>
     <div className="section-title">{crewHome ? <h2>{copy.daftarTiket}</h2> : <h1 data-home-reveal="">{title}</h1>}
       <ChoiceSelect label={copy.status} value={group} onChange={value => setGroup(ticketGroupIds.find(id => id === value) ?? 'all')}
         items={[{ id: 'all', name: copy.semuaStatus }, ...ticketGroupIds.map(id => ({ id, name: ticketGroups[id] }))]} />
@@ -91,6 +92,7 @@ export function TicketList({ select, title, workQueue, crewHome }: {
         choices={[{ value: 'table', label: copy.tabel, glyph: <List {...icon} /> }, { value: 'kanban', label: copy.kanban, glyph: <Columns3 {...icon} /> }]}
         onChange={setLayout} />
     </div>}
+    </div>
     <ErrorLine message={error} />
     {loading && <p role="status">{copy.memuatTiket}</p>}
     {!loading && !error && !shownTickets.length && <p className="panel empty-state">{copy.belumAdaTiketPadaDaftarIni}</p>}

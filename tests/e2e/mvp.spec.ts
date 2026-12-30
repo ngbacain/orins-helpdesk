@@ -22,14 +22,15 @@ async function login(page: Page, user: string, crew = false, password = fixture.
   await expect(page.getByRole('navigation', { name: 'Navigasi utama' })).toBeVisible();
 }
 
-async function capture(page: Page, name: string, info: TestInfo) {
+async function capture(page: Page, name: string, info: TestInfo, theme = 'light') {
   const original = page.viewportSize();
   for (const width of [360, 768, 1440]) {
     await page.setViewportSize({ width, height: 920 });
-    await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+    await expect(page.locator('body')).toHaveCSS('color-scheme', theme);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    if (name === 'portal') await checkContrast(page);
-    await page.screenshot({ path: info.outputPath(`${name}-${width}-terang.png`), fullPage: true, animations: 'disabled' });
+    await checkContrast(page);
+    const mode = theme === 'dark' ? 'gelap' : 'terang';
+    await page.screenshot({ path: info.outputPath(`${name}-${width}-${mode}.png`), fullPage: true, animations: 'disabled' });
   }
   if (original) await page.setViewportSize(original);
 }
@@ -44,8 +45,10 @@ async function checkContrast(page: Page) {
       return rgb[0]! * .2126 + rgb[1]! * .7152 + rgb[2]! * .0722;
     };
     const pairs = [['--on-surface', '--surface'], ['--on-surface-variant', '--surface'], ['--on-primary', '--primary'],
-      ['--on-primary-container', '--primary-container'], ['--on-brand-yellow', '--brand-yellow'], ['--status-good', '--surface'],
-      ['--status-wait', '--surface'], ['--status-stop', '--surface']];
+      ['--on-primary-container', '--primary-container'], ['--glass-on-yellow', '--glass-yellow'], ['--status-good', '--surface'],
+      ['--status-wait', '--surface'], ['--status-stop', '--surface'], ['--on-surface', '--glass-solid'],
+      ['--on-surface-variant', '--glass-solid'], ['--on-error-container', '--error-container'],
+      ['--on-secondary-container', '--secondary-container'], ['--glass-cream-ink', '--glass-cream']];
     return pairs.map(([text, background]) => {
       const levels = [luminance(text!), luminance(background!)];
       return { pair: `${text} ${background}`, ratio: (Math.max(...levels) + .05) / (Math.min(...levels) + .05) };
@@ -95,6 +98,12 @@ test('B2 admin mengatur master melalui field dan dropdown', async ({ browser }, 
     await page.getByRole('button', { name: 'Simpan konfigurasi' }).click();
     await expect(page.getByText('Konfigurasi tersimpan.', { exact: true })).toBeVisible();
     await capture(page, 'admin', info);
+    await page.getByRole('button', { name: 'Tema gelap', exact: true }).click();
+    await capture(page, 'admin', info, 'dark');
+    await page.getByRole('button', { name: 'Akun saya' }).click();
+    await page.getByRole('menuitem', { name: 'Kredensial' }).click();
+    await expect(page.getByRole('heading', { name: 'Kredensial' })).toBeVisible();
+    await capture(page, 'kredensial', info, 'dark');
   } finally { await page.close(); }
 });
 
@@ -342,6 +351,9 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await expect(form.getByRole('img', { name: 'Pratinjau Bukti transaksi Void', exact: true })).toBeVisible();
     await crew.getByLabel('Nomor transaksi Void').fill('SM90001');
     await capture(crew, 'formulir-void', info);
+    await crew.getByRole('button', { name: 'Tema gelap', exact: true }).click();
+    await expect(crew.getByLabel('Nomor transaksi Void')).toHaveValue('SM90001');
+    await capture(crew, 'formulir-void', info, 'dark');
     await crew.getByRole('button', { name: 'Lanjutkan', exact: true }).click();
     await expect(crew.getByRole('heading', { name: 'Detail dan kirim' })).toBeFocused();
     await crew.getByLabel('Detail masalah', { exact: true }).fill('CONTOH pesanan Takeaway dibatalkan');
@@ -358,6 +370,8 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await sa.getByRole('button', { name: 'Approval', exact: true }).click();
     await expect(sa.getByRole('button', { name: /Void Transaksi · SM90001.*Pelapor: CONTOH Crew A/ })).toBeVisible();
     await capture(sa, 'approval', info);
+    await sa.getByRole('button', { name: 'Tema gelap', exact: true }).click();
+    await capture(sa, 'approval', info, 'dark');
     await sa.getByRole('button', { name: /Void Transaksi · SM90001/ }).click();
     await sa.getByRole('button', { name: 'Setujui', exact: true }).click();
     await sa.getByRole('dialog').getByRole('button', { name: 'Setujui', exact: true }).click();
@@ -378,6 +392,8 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     expect(await supervisor.locator('main').evaluate(wheel)).toBe(false);
     expect(await supervisor.locator('.table-wrap').evaluate(wheel)).toBe(true);
     await capture(supervisor, 'antrean-it', info);
+    await supervisor.getByRole('button', { name: 'Tema gelap', exact: true }).click();
+    await capture(supervisor, 'antrean-it', info, 'dark');
     await supervisor.getByRole('row', { name: /Void Transaksi · SM90001/ }).click({ button: 'right' });
     await expect(supervisor.getByRole('menuitem', { name: 'Buka detail' })).toBeVisible();
     await supervisor.keyboard.press('Escape');
@@ -398,6 +414,7 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await expect(supervisor.getByRole('region', { name: 'Kanban status tiket' }).getByRole('heading'))
       .toHaveText(['Baru', 'Diproses', 'Menunggu', 'Selesai', 'Ditutup', 'Ditolak / Batal']);
     await expect(supervisor.getByRole('button', { name: /Void Transaksi · SM90001.*Pelapor: CONTOH Crew A/ })).toBeVisible();
+    await capture(supervisor, 'kanban', info, 'dark');
     await supervisor.getByRole('button', { name: 'Tabel', exact: true }).click();
     await supervisor.getByRole('button', { name: /Void Transaksi · SM90001/ }).click();
     await supervisor.getByRole('button', { name: 'Tugaskan', exact: true }).click();
@@ -431,6 +448,8 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await crew.getByRole('button', { name: 'Tiket', exact: true }).click();
     await crew.getByRole('button', { name: /Void Transaksi · SM90001/ }).click();
     await crew.getByRole('button', { name: 'Konfirmasi selesai', exact: true }).click();
+    await expect(crew.getByRole('dialog')).toBeVisible();
+    await capture(crew, 'konfirmasi-so', info, 'dark');
     await crew.getByRole('button', { name: /Identitas SO/ }).click();
     await crew.getByRole('option', { name: 'CONTOH SO', exact: true }).click();
     await crew.getByLabel('PIN SO', { exact: true }).fill(fixture.credentials.soPin);
@@ -439,7 +458,7 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await crew.getByRole('dialog').getByRole('button', { name: 'Konfirmasi selesai', exact: true }).click();
     await expect(crew.getByText('P2 · Ditutup', { exact: true })).toBeVisible();
 
-    await capture(crew, 'tiket', info);
+    await capture(crew, 'tiket', info, 'dark');
   } finally {
     await Promise.all([outletContext.close(), saContext.close(), itContext.close(), agentContext.close()]);
   }

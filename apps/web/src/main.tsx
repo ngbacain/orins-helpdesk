@@ -3,7 +3,6 @@ import { lazy, StrictMode, Suspense, useEffect, useLayoutEffect, useState, type 
 import { createRoot } from 'react-dom/client';
 import { Dialog, DialogTrigger, Heading, I18nProvider, Menu, MenuItem, MenuSection, MenuTrigger, Popover } from 'react-aria-components';
 import { ArrowRight, Bell, ClipboardCheck, Ellipsis, ListTodo, Plus, Search, Settings2, UserRound } from 'lucide-react';
-import { argbFromHex, hexFromArgb, themeFromSourceColor } from '@material/material-color-utilities';
 import { api, errorMessage, jakarta, type Approval, type Identity, type TicketDetail, type Viewer } from './api.js';
 import { compress } from './evidence.js';
 import { Credentials } from './credentials.js';
@@ -11,7 +10,6 @@ import { TicketState } from './ticket-status.js';
 import { GlassThemeButton, type GlassTheme } from './glass-theme.js';
 import { ChoiceSelect, ErrorLine, ResponsiveSelect, SearchPicker, TicketSearch, icon, useMobile } from './ui.js';
 import { AnimatePresence, AppMotion, ButtonMotion as Button, ListItemMotion, ModalMotion, ScreenMotion, useDesktopScroll } from './animation.js';
-import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/lexend';
 import './style.css';
 import './glass.css';
@@ -21,22 +19,6 @@ const TicketList = lazy(() => import('./ticket-list.js').then(module => ({ defau
 const Admin = lazy(() => import('./admin.js').then(module => ({ default: module.Admin })));
 
 const orinsLogo = new URL('./orins.png', import.meta.url).href;
-
-function applyLightColors() {
-  const lightColors = (hex: string) => themeFromSourceColor(argbFromHex(hex)).schemes.light.toJSON();
-  const primary = lightColors('#5B338A');
-  const secondary = lightColors('#FFCE00');
-  const tertiary = lightColors('#FF009C');
-  for (const [name, value] of Object.entries(primary)) {
-    const source = /secondary/i.test(name) ? secondary : /tertiary/i.test(name) ? tertiary : primary;
-    document.documentElement.style.setProperty('--' + name.replace(/[A-Z]/g, part => '-' + part.toLowerCase()),
-      hexFromArgb(source[name as keyof typeof source] ?? value));
-  }
-  const neutral = { background: '#f6f6fa', surface: '#ffffff', 'on-surface': '#24212c', 'on-background': '#24212c',
-    'on-surface-variant': '#57515f', 'outline-variant': '#dedbe5', primary: '#5B338A' };
-  for (const [name, value] of Object.entries(neutral)) document.documentElement.style.setProperty('--' + name, value);
-}
-applyLightColors();
 
 function Login({ onDone, theme, toggle }: { onDone: () => Promise<void>; theme: GlassTheme; toggle: () => void }) {
   const [error, setError] = useState('');
@@ -342,7 +324,7 @@ function Queue({ select }: { select: (id: string) => void }) {
   const [items, setItems] = useState<Approval[]>();
   const [error, setError] = useState('');
   useEffect(() => { void api<Approval[]>('/approvals').then(setItems).catch(error => setError(errorMessage(error))); }, []);
-  return <section><h1>{copy.approvalPos}</h1><ErrorLine message={error} />
+  return <section className="panel workflow-list"><h1>{copy.approvalPos}</h1><ErrorLine message={error} />
     {!items && !error && <p role="status">{copy.memuatApproval}</p>}
     {items?.length === 0 && <p className="panel">{copy.tidakAdaPengajuanYangMenungguApproval}</p>}
     <ul className="ticket-list">{items?.map(item => <ListItemMotion key={item.id}><Button className="ticket-row" onPress={() => select(item.ticket_id)}>
@@ -380,7 +362,7 @@ function NotificationPreview({ openInbox }: { openInbox: () => void }) {
 
 function Inbox({ select, refreshUnread }: { select: (id: string) => void; refreshUnread: () => void }) {
   const { items, error, setError } = useNotifications();
-  return <section><h1>{copy.notifikasi}</h1><ErrorLine message={error} />
+  return <section className="panel workflow-list"><h1>{copy.notifikasi}</h1><ErrorLine message={error} />
     {!items && !error && <p role="status">{copy.memuatNotifikasi}</p>}
     {items?.length === 0 && <p>{copy.belumAdaNotifikasi}</p>}
     <ul className="ticket-list">{items?.map(item => <ListItemMotion key={item.id}>
@@ -413,9 +395,8 @@ function Application() {
   const [glassTheme, setGlassTheme] = useState<GlassTheme>(() => localStorage.getItem('orins-glass-theme') === 'dark' ? 'dark' : 'light');
   const crewHome = viewer?.role === 'outlet' && viewer.identity_role === 'crew' && Boolean(viewer.crew_id)
     && !viewer.pin_change_required && !pickIdentity && page === 'tickets';
-  const glassScreen = !viewer ? 'login' : crewHome ? 'crew' : undefined;
+  const glassScreen = !viewer ? 'login' : crewHome ? 'crew' : 'workspace';
   useLayoutEffect(() => {
-    if (!glassScreen) return;
     document.body.dataset.glassScreen = glassScreen;
     document.body.dataset.glassTheme = glassTheme;
     return () => { delete document.body.dataset.glassScreen; delete document.body.dataset.glassTheme; };
@@ -501,7 +482,7 @@ function Application() {
             <NotificationPreview openInbox={() => navigate('inbox')} />
           </Popover>
         </DialogTrigger>}
-        {crewHome && <GlassThemeButton theme={glassTheme} toggle={toggleGlassTheme} />}
+        <GlassThemeButton theme={glassTheme} toggle={toggleGlassTheme} />
         <MenuTrigger>
           <Button className="icon-button account-trigger" aria-label={copy.akunSaya}>
             <span className="account-avatar"><UserRound {...icon} /></span>

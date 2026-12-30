@@ -1,8 +1,6 @@
 :root {
-  font-family: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", sans-serif;
+  font-family: "Lexend Variable", Lexend, sans-serif;
   color-scheme: light;
-  color: var(--on-surface);
-  background: var(--background);
   --space-1: .375rem;
   --space-2: .75rem;
   --space-3: 1.125rem;
@@ -14,7 +12,6 @@
   --shape-large: 1.5rem;
   --line: .0625rem;
   --page-gutter: var(--space-3);
-  --elevation: 0 .125rem .5rem color-mix(in srgb, var(--shadow) 14%, transparent);
 }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-inline-size: 19rem; }
@@ -205,19 +202,9 @@ summary { cursor: pointer; padding-block: var(--space-2); }
 .ticket-icon { flex-shrink: 0; vertical-align: middle; }
 
 :root {
-  --brand-purple: #5b338a;
-  --brand-yellow: #ffce00;
-  --on-brand-yellow: #2b2200;
-  --brand-pink: #ff009c;
   --shape-large: 1rem;
   --shape-small: .75rem;
   --motion: 170ms ease;
-  --subtle: #f1eff5;
-  --raised: #f9f8fc;
-  --status-good: #155a37;
-  --status-wait: #6e4d09;
-  --status-stop: #8d2838;
-  --focus-ring: var(--primary);
 }
 body { min-inline-size: 0; line-height: 1.45; }
 h1 { font-weight: 720; letter-spacing: -.025em; line-height: 1.13; }
@@ -255,7 +242,7 @@ input::placeholder, textarea::placeholder { color: var(--on-surface-variant); op
 .nav-button { display: flex; align-items: center; gap: .65rem; }
 .nav-button[aria-current='page'] { background: var(--primary-container); color: var(--on-primary-container); }
 .panel { box-shadow: 0 2px 4px color-mix(in srgb, var(--shadow) 5%, transparent); }
-.notice { border-inline-start: 2px solid var(--brand-pink); }
+.notice { border-inline-start: 2px solid var(--primary); }
 .button { justify-content: center; }
 .primary:hover { background: color-mix(in srgb, var(--primary) 88%, var(--on-primary)); color: var(--on-primary); }
 .signed-out .login { padding: clamp(1.2rem, 5vw, 2.5rem); }
@@ -269,8 +256,8 @@ input::placeholder, textarea::placeholder { color: var(--on-surface-variant); op
   border-radius: .55rem; background: transparent; color: var(--on-surface-variant); font-weight: 650;
   min-block-size: 2.5rem; padding-inline: .75rem; white-space: nowrap;
 }
-.segmented button[aria-pressed='true'] { border-color: var(--outline-variant); background: var(--surface); color: var(--primary); box-shadow: 0 1px 3px #0001; }
-.table-wrap { position: relative; max-inline-size: 100%; box-shadow: 0 2px 5px #0001; }
+.segmented button[aria-pressed='true'] { border-color: var(--outline-variant); background: var(--surface); color: var(--primary); }
+.table-wrap { position: relative; max-inline-size: 100%; }
 table { min-inline-size: 50rem; font-size: .9rem; }
 th, td { padding: .65rem .75rem; }
 th { background: var(--subtle); white-space: nowrap; }
@@ -361,7 +348,7 @@ tbody tr:hover, tbody tr:focus-within { background: var(--raised); }
 .form-steps li { display: grid; align-content: start; flex: 1; gap: .35rem; color: var(--on-surface-variant); font-size: .78rem; }
 .form-steps li span { display: grid; place-items: center; inline-size: 1.5rem; block-size: 1.5rem; border-radius: 50%; background: var(--subtle); }
 .form-steps li[aria-current] { color: var(--primary); font-weight: 750; }
-.form-steps li[aria-current] span { color: var(--on-brand-yellow); background: var(--brand-yellow); }
+.form-steps li[aria-current] span { color: var(--on-primary); background: var(--primary); }
 .selected-chips { display: flex; flex-wrap: wrap; list-style: none; gap: .4rem; margin: .5rem 0 0; padding: 0; }
 .filter-chip { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid var(--outline-variant); min-block-size: 2.75rem;
   border-radius: var(--shape-small); padding: .2rem .5rem; color: var(--on-primary-container); background: var(--primary-container); }
@@ -400,7 +387,7 @@ kbd { border: 1px solid var(--outline-variant); background: var(--raised); color
   }
   .choice-surface {
     border-radius: var(--shape-large) var(--shape-large) 0 0; padding: .8rem .75rem max(.75rem, env(safe-area-inset-bottom));
-    box-shadow: 0 -5px 30px #0004;
+    box-shadow: var(--elevation);
   }
   .choice-surface::before { content: ''; display: block; inline-size: 2rem; block-size: 3px; border-radius: .25rem; background: var(--outline); margin: 0 auto .5rem; }
   .choice-list { max-block-size: 47dvh; }
