@@ -22,6 +22,10 @@ Lihat [panduan singkat crew outlet](docs/PANDUAN_CREW_OUTLET.md).
 
 Untuk mencoba alur office, masuk sebagai admin. Gunakan master departemen seed `office` (CONTOH Office) atau buat departemen sintetis lewat **Admin → departments**. Lewat **Admin → accounts**, buat akun dengan role `office`, `departmentId` yang sesuai, email contoh, nama berlabel **CONTOH**, dan password individual yang dihasilkan untuk pengujian. Seed tidak membuat akun karyawan office. Setelah login, karyawan dapat memilih kategori office, melihat departemen yang terisi otomatis, dan mengonfirmasi atau mengembalikan solusi tiketnya sendiri.
 
+## Pratinjau Glass dengan data lokal yang sama
+
+Saat API Orins sudah berjalan di `http://127.0.0.1:3100`, jalankan `npm run build` lalu `npm run preview:glass` dari branch `ui/glass`. Buka [Glass lokal](http://127.0.0.1:3101/) dan masuk dengan akun lokal yang biasa dipakai. Pratinjau menyajikan build Glass dan meneruskan permintaan API ke proses pada port 3100, sehingga memakai data yang sama. Jika tampilan berubah, ulangi build sebelum membuka pratinjau. Mode ini khusus untuk loopback lokal.
+
 ## Verifikasi
 
 ```text

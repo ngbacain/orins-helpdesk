@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env --import tsx apps/api/main.ts",
     "dev:web": "vite",
+    "preview:glass": "vite preview --mode local-glass",
     "worker": "node --env-file-if-exists=.env --import tsx apps/worker/main.ts",
     "start": "node --env-file-if-exists=.env dist/server/apps/api/main.js",
     "lint": "eslint .",
