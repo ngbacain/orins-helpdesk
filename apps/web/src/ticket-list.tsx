@@ -4,19 +4,19 @@ import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { statuses } from '../../../packages/ticket-values.js';
 import { api, errorMessage, jakarta, type Ticket } from './api.js';
 import { ButtonMotion as Button, ListItemMotion, RevealOnHome } from './animation.js';
-import { copy, statusLabels } from './i18n/id.js';
+import { copy, locale } from './i18n/index.js';
+import { ticketGroupFor, ticketGroupIds, ticketGroups, type TicketGroup } from './ticket-groups.js';
 import { TicketIcon, TicketState } from './ticket-status.js';
 import { ChoiceSelect, ErrorLine, SearchPicker, Segmented, TicketSearch, icon } from './ui.js';
 
 export function TicketList({ select, title, workQueue }: { select: (id: string) => void; title: string; workQueue: boolean }) {
   const scope = useRef<HTMLElement>(null);
   const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [status, setStatus] = useState('');
+  const [group, setGroup] = useState<TicketGroup | 'all'>('all');
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [layout, setLayout] = useState<'table' | 'kanban'>('table');
-  const [lifecycle, setLifecycle] = useState<'all' | 'active' | 'done'>('all');
   const [order, setOrder] = useState('newest');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
@@ -25,15 +25,13 @@ export function TicketList({ select, title, workQueue }: { select: (id: string) 
   const [outlets, setOutlets] = useState<{ id: string; name: string }[]>([]);
   const [rowMenu, setRowMenu] = useState<string | null>(null);
   const querySequence = useRef(0);
-  const isDone = (state: string) => ['resolved', 'closed', 'cancelled', 'approval_rejected', 'rejected_it'].includes(state);
-  const shownTickets = (order === 'oldest' ? [...tickets].reverse() : tickets)
-    .filter(ticket => lifecycle === 'all' || isDone(ticket.status) === (lifecycle === 'done'));
+  const shownTickets = order === 'oldest' ? [...tickets].reverse() : tickets;
   async function load(before?: string) {
     const sequence = ++querySequence.current;
     setLoading(true); setError('');
     try {
       const query = new URLSearchParams();
-      if (status) query.set('status', status);
+      if (group !== 'all') query.set('statuses', statuses.filter(status => ticketGroupFor[status] === group).join(','));
       if (appliedSearch) query.set('q', appliedSearch);
       if (outlet) query.set('outletId', outlet);
       if (assignment) query.set('assignment', assignment);
@@ -45,7 +43,7 @@ export function TicketList({ select, title, workQueue }: { select: (id: string) 
     } catch (error) { if (sequence === querySequence.current) setError(errorMessage(error)); }
     finally { if (sequence === querySequence.current) setLoading(false); }
   }
-  useEffect(() => { void load(); }, [status, appliedSearch, outlet, assignment]);
+  useEffect(() => { void load(); }, [group, appliedSearch, outlet, assignment]);
   useEffect(() => {
     if (workQueue) void api<typeof outlets>('/outlets').then(setOutlets).catch(error => setError(errorMessage(error)));
   }, [workQueue]);
@@ -54,16 +52,15 @@ export function TicketList({ select, title, workQueue }: { select: (id: string) 
       <span><small>{ticket.number} · {jakarta.format(new Date(ticket.created_at))}</small><strong>{ticket.title}</strong>
         {workQueue && <small>{copy.pelapor}: {ticket.reporter_name}</small>}
       </span>
-      <TicketState ticket={ticket} />
+      <TicketState status={ticket.status} priority={ticket.priority} />
     </Button></ListItemMotion>)}
   </ul>;
-  const lanes = statuses.map(state => ({ state, tickets: shownTickets.filter(ticket => ticket.status === state) }))
-    .filter(lane => lane.tickets.length > 0);
+  const lanes = ticketGroupIds.map(id => ({ id, tickets: shownTickets.filter(ticket => ticketGroupFor[ticket.status] === id) }));
   return <section ref={scope}>
     <RevealOnHome scope={scope} />
     <div className="section-title"><h1 data-home-reveal="">{title}</h1>
-      <ChoiceSelect label={copy.status} value={status || 'all'} onChange={value => { setStatus(value === 'all' ? '' : value); setLifecycle('all'); }}
-        items={[{ id: 'all', name: copy.semuaStatus }, ...statuses.map(id => ({ id, name: statusLabels[id] }))]} />
+      <ChoiceSelect label={copy.status} value={group} onChange={value => setGroup(ticketGroupIds.find(id => id === value) ?? 'all')}
+        items={[{ id: 'all', name: copy.semuaStatus }, ...ticketGroupIds.map(id => ({ id, name: ticketGroups[id] }))]} />
     </div>
     {workQueue && <form className="queue-filters" onSubmit={event => { event.preventDefault(); setAppliedSearch(search.trim()); }}>
       <TicketSearch value={search} setValue={value => { setSearch(value); if (!value) setAppliedSearch(''); }} select={select} />
@@ -75,20 +72,17 @@ export function TicketList({ select, title, workQueue }: { select: (id: string) 
       <ChoiceSelect label={copy.urutan} value={order} onChange={setOrder}
         items={[{ id: 'newest', name: copy.terbaru }, { id: 'oldest', name: copy.terlama }]} />
     </form>}
-    <div className="queue-toolbar">
-      <Segmented label={copy.filterSiklusTiket} value={lifecycle} choices={[{ value: 'all', label: copy.semuaTiket },
-        { value: 'active', label: copy.aktif }, { value: 'done', label: copy.selesai }]}
-        onChange={value => { setLifecycle(value); setStatus(''); }} />
-      {workQueue && <Segmented label={copy.tampilanAntrean} value={layout}
+    {workQueue && <div className="queue-toolbar">
+      <Segmented label={copy.tampilanAntrean} value={layout}
         choices={[{ value: 'table', label: copy.tabel, glyph: <List {...icon} /> }, { value: 'kanban', label: copy.kanban, glyph: <Columns3 {...icon} /> }]}
-        onChange={setLayout} />}
-    </div>
+        onChange={setLayout} />
+    </div>}
     <ErrorLine message={error} />
     {loading && <p role="status">{copy.memuatTiket}</p>}
     {!loading && !error && !shownTickets.length && <p className="panel empty-state">{copy.belumAdaTiketPadaDaftarIni}</p>}
     {!workQueue && ticketList(shownTickets)}
-    {workQueue && layout === 'kanban' && lanes.length > 0 && <div className="kanban" aria-label={copy.kanbanStatusTiket}>
-      {lanes.map(lane => <section className="panel" key={lane.state}><h2>{statusLabels[lane.state]}</h2>{ticketList(lane.tickets)}</section>)}
+    {workQueue && layout === 'kanban' && <div className="kanban" role="region" tabIndex={0} aria-label={copy.kanbanStatusTiket}>
+      {lanes.map(lane => <section className="panel" key={lane.id}><h2>{ticketGroups[lane.id]}</h2>{ticketList(lane.tickets)}</section>)}
     </div>}
     {workQueue && layout === 'table' && shownTickets.length > 0 && <div className="table-wrap" tabIndex={0} role="region" aria-label={copy.daftarAntreanIt}>
       <table><caption className="sr-only">{copy.daftarAntreanIt}</caption><thead><tr><th scope="col">{copy.tiket}</th><th scope="col">{copy.outletDepartemen}</th>
@@ -102,7 +96,7 @@ export function TicketList({ select, title, workQueue }: { select: (id: string) 
           <Button className="button quiet ticket-link" onPress={() => select(ticket.id)}>{ticket.title}</Button>
         </td><td>{ticket.outlet_name ?? ticket.department_name ?? '—'}</td><td>{ticket.reporter_name}</td><td>{ticket.category_name}</td>
           <td>{ticket.assignee_name ?? copy.belumDitugaskan}</td><td>{ticketAge(ticket.created_at)}</td>
-          <td><span className="label-icon" data-status={ticket.status}><TicketIcon status={ticket.status} />{statusLabels[ticket.status]}</span></td>
+          <td><TicketState status={ticket.status} /></td>
           <td><span className="label-icon" data-priority={ticket.priority}><TicketIcon priority={ticket.priority} />P{ticket.priority}</span></td>
           <td><MenuTrigger isOpen={rowMenu === ticket.id} onOpenChange={open => setRowMenu(open ? ticket.id : null)}>
             <Button className="icon-button" aria-label={`${copy.aksiTiket} ${ticket.number}`}><Ellipsis {...icon} /></Button>
@@ -121,5 +115,5 @@ export function TicketList({ select, title, workQueue }: { select: (id: string) 
 function ticketAge(created: string) {
   const minutes = Math.max(0, Math.floor((Date.now() - new Date(created).valueOf()) / 60000));
   const [unit, divisor] = minutes >= 1440 ? ['day', 1440] : minutes >= 60 ? ['hour', 60] : ['minute', 1];
-  return new Intl.NumberFormat('id-ID', { style: 'unit', unit, unitDisplay: 'long' }).format(Math.floor(minutes / Number(divisor)));
+  return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(Math.floor(minutes / Number(divisor)));
 }

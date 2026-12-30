@@ -1,4 +1,4 @@
-import { channelLabels, copy, exceptionLabels, menuScopeLabels, voidKindLabels } from './i18n/id.js';
+import { channelLabels, copy, exceptionLabels, menuScopeLabels, voidKindLabels } from './i18n/index.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Calendar, CalendarCell, CalendarGrid, DateInput, DatePicker, DateSegment, Dialog, Group,
   Heading, Label, Popover, Radio, RadioGroup, TimeField } from 'react-aria-components';
@@ -163,7 +163,7 @@ export function TicketForm({ viewer, edit, onDone }: {
   }
 
   if (initial) return <p role="status">{copy.memuatFormulir}</p>;
-  return <section className="panel form-panel">
+  return <section className="panel form-panel workspace-form">
     <h1>{edit ? copy.koreksiPengajuan : copy.buatTiket}</h1>
     {mobile && <>
       <ol className="form-steps" aria-label={copy.kategoriPengajuan}>
@@ -192,6 +192,7 @@ export function TicketForm({ viewer, edit, onDone }: {
         </StageMotion>
         <StageMotion hidden={mobile && step !== 1}>
         {mobile && category && <div className="chosen-category"><span>{category.name}</span>{!edit && <Button className="button quiet" onPress={() => goToStep(0)}><Pencil {...icon} />{copy.ubahKategori}</Button>}</div>}
+        <div className="form-columns">
         {!edit && viewer.role === 'sa' && <SearchPicker label={copy.outlet} items={outlets} value={chosenOutlet ?? outlets[0]?.id ?? ''}
           onChange={value => { setChosenOutlet(value); operation.current = null; }} required />}
         {(edit?.outlet_name || viewer.role === 'outlet') && <label>{copy.namaOutlet}<input value={edit?.outlet_name ?? outlets.find(outlet => outlet.id === viewer.outlet_id)?.name ?? ''} readOnly />
@@ -225,6 +226,7 @@ export function TicketForm({ viewer, edit, onDone }: {
             </TimeField>
           </div>
         </>}
+        </div>
         {isMenu && <ChoiceSelect label={copy.jenisTransaksi} name="menuScope" value={menuScope}
           items={Object.entries(menuScopeLabels).map(([id, name]) => ({ id, name }))}
           onChange={value => { setMenuScope(value); operation.current = null; }} />}
@@ -286,7 +288,7 @@ export function TicketForm({ viewer, edit, onDone }: {
       <div className="actions">
         {mobile && step === 2 && <Button className="button" isDisabled={pending} onPress={() => goToStep(1)}><ArrowLeft {...icon} />{copy.kembali}</Button>}
         {(!mobile || step === 2) && <Button type="submit" className="button primary" isDisabled={pending || !category || (viewer.role === 'sa' && !edit && !(chosenOutlet ?? outlets[0]?.id))}>
-          {pending ? 'Mengirim…' : edit ? copy.kirimUlang : copy.kirimTiket}
+          {pending ? copy.sedangMengirim : edit ? copy.kirimUlang : copy.kirimTiket}
         </Button>}
       </div>
     </form>

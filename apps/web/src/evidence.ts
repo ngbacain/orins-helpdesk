@@ -1,3 +1,5 @@
+import { copy } from './i18n/index.js';
+
 export async function compress(file: File) {
   const image = await createImageBitmap(file);
   try {
@@ -7,10 +9,10 @@ export async function compress(file: File) {
     canvas.width = Math.max(1, Math.round(ratio * image.width));
     canvas.height = Math.max(1, Math.round(ratio * image.height));
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Foto tidak dapat dikompres di perangkat ini');
+    if (!ctx) throw new Error(copy.fotoTidakBisaDikompres);
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     const result = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.9));
-    if (!result) throw new Error('Foto tidak dapat dikompres');
+    if (!result) throw new Error(copy.fotoTidakBisaDikompres);
     return new File([result], 'bukti.jpg', { type: 'image/jpeg' });
   } finally {
     image.close();

@@ -179,16 +179,20 @@ Baru > Ditugaskan > Diproses > (Menunggu ...) > Selesai > Ditutup. Tambahan: Dib
 ## 11. Notifikasi
 In-app, web push, dan email (SMTP dapat dikonfigurasi). WhatsApp lewat adapter ke WhatsApp Business API resmi, bisa dinyalakan belakangan. Antrekan pengiriman dengan retry dan log. Jangan kirim isi sensitif di notifikasi.
 
+Buka notifikasi in-app melalui ikon lonceng di bilah aplikasi. Tampilkan titik pada lonceng selama masih ada notifikasi yang belum dibaca. Sertakan jumlah notifikasi belum dibaca pada label aksesibel tombol.
+
 ## 12. Dashboard dan KPI
 Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu respons dan penyelesaian, umur backlog, reopen rate, rating kepuasan, 10 outlet dan 10 aset paling bermasalah, biaya perbaikan per outlet, jumlah void per outlet dan per jenis void, hasil akhir transaksi POS, serta jumlah pengembalian oleh IT. Ukur umur Menunggu Approval dan waktu keputusan approval terpisah dari SLA IT. Filter tanggal, area, outlet, tim, kategori. Export CSV/XLSX dan PDF. Definisikan rumus tiap KPI di `docs/METRICS.md`.
 
 ## 13. UI/UX: Material Design 3 (https://m3.material.io)
 **Catatan teknis penting:** `@material/web` berstatus maintenance mode dan Material 3 Expressive belum diimplementasikan resmi untuk web. Jadi jangan bergantung pada library itu. Ikuti spesifikasi M3, terapkan sebagai design token (CSS custom properties) pada komponen sendiri di atas primitive yang aksesibel. Jika repo sudah punya library UI, pakai itu dan pasang token M3.
 
-- Warna: buat skema light dan dark dengan `@material/material-color-utilities`. Primary dari ungu `#5B338A`, tertiary dari pink `#FF009C`, secondary/aksen dari kuning `#FFCE00`.
+- Gunakan satu skema warna terang pada semua perangkat dengan `@material/material-color-utilities`. Warna primary berasal dari ungu `#5B338A`, tertiary dari pink `#FF009C`, serta secondary dan aksen dari kuning `#FFCE00`.
 - Kontras: teks putih di atas `#FF009C` hanya sekitar 3,7:1 dan di atas `#FFCE00` sekitar 1,5:1. Jangan pakai untuk teks kecil; gunakan pasangan role `on-*` dari skema M3.
 - Pakai color role, type scale, shape, elevation, state layer, dan motion token M3. Dilarang hex atau ukuran hardcode di komponen.
 - Window size class: compact <600 (navigation bar bawah, FAB "Buat Tiket"), medium 600-839 dan expanded 840-1199 (navigation rail), large >=1200 (rail diperluas, layout list-detail).
+- Gunakan lebar halaman yang tersedia dengan margin responsif yang rapat. Susun bidang formulir berdampingan jika ruang mencukupi dan bertumpuk pada layar sempit.
+- Tampilkan logo Orins pada halaman masuk dan bilah aplikasi. Letakkan lonceng notifikasi dan tombol profil berbingkai di kanan atas. Gunakan foto profil jika tersedia dan ikon orang jika belum tersedia. Kedua tombol memiliki label aksesibel tanpa teks yang terlihat di bilah aplikasi.
 - Komponen: top app bar, FAB, chips untuk status/filter, cards, list, data table, dialog, bottom sheet, snackbar, stepper untuk form, date picker, time picker.
 - Prioritas dan status tidak boleh dibedakan dengan warna saja; sertakan ikon dan teks.
 - Aksesibilitas WCAG 2.1 AA, target sentuh minimal 48x48, navigasi keyboard, label screen reader.
@@ -224,7 +228,7 @@ Tiket terbuka per prioritas, kepatuhan SLA respons dan selesai, rata-rata waktu 
 - Test wajib FASE 1: hak akses lintas outlet/area, PIN SO, transisi dan alasan wajib, penugasan approval tertunda tanpa auto-approve, validasi bukti, kondisi khusus dan cakupan duplikat Void, serta retry dan konkurensi submit/kirim ulang. Test jam SLA dan submit ganda saat offline masuk FASE 2.
 - E2E: crew membuat tiket > agent mengerjakan > supervisor outlet mengonfirmasi.
 - E2E office: pelapor membuat tiket > IT mengerjakan > Selesai > pelapor mengonfirmasi. Uji juga Masalah belum beres sebelum penutupan dan percobaan akses tiket/lampiran oleh karyawan lain.
-- Screenshot layar utama pada lebar 360, 768, dan 1440 px, light dan dark.
+- Ambil tangkapan layar utama dalam tema terang pada lebar 360, 768, dan 1440 px.
 - README, panduan deploy, rollback, dan panduan singkat untuk crew outlet.
 - Laporan akhir: yang selesai, yang belum, asumsi, dan risiko.
 

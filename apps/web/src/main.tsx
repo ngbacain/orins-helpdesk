@@ -1,41 +1,39 @@
-import { channelLabels, copy, exceptionLabels, menuScopeLabels, statusLabels, unreadNotificationsLabel, voidKindLabels } from './i18n/id.js';
+import { changeLanguage, channelLabels, copy, exceptionLabels, language, locale, menuScopeLabels, notificationText, statusLabels, unreadNotificationsLabel, voidKindLabels } from './i18n/index.js';
 import { lazy, StrictMode, Suspense, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Dialog, Heading, I18nProvider, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { ArrowRight, Bell, ChevronDown, ClipboardCheck, Ellipsis, Headset, ListTodo, Plus, Search, Settings2, UserRound } from 'lucide-react';
+import { Dialog, DialogTrigger, Heading, I18nProvider, Menu, MenuItem, MenuSection, MenuTrigger, Popover } from 'react-aria-components';
+import { ArrowRight, Bell, ClipboardCheck, Ellipsis, ListTodo, Plus, Search, Settings2, UserRound } from 'lucide-react';
 import { argbFromHex, hexFromArgb, themeFromSourceColor } from '@material/material-color-utilities';
 import { api, errorMessage, jakarta, type Approval, type Identity, type TicketDetail, type Viewer } from './api.js';
 import { compress } from './evidence.js';
 import { Credentials } from './credentials.js';
-import { TicketIcon, TicketState } from './ticket-status.js';
+import { TicketState } from './ticket-status.js';
 import { ChoiceSelect, ErrorLine, ResponsiveSelect, SearchPicker, TicketSearch, icon, useMobile } from './ui.js';
 import { AnimatePresence, AppMotion, ButtonMotion as Button, ListItemMotion, ModalMotion, ScreenMotion, useDesktopScroll } from './animation.js';
+import '@fontsource-variable/plus-jakarta-sans';
 import './style.css';
 
 const TicketForm = lazy(() => import('./ticket-form.js').then(module => ({ default: module.TicketForm })));
 const TicketList = lazy(() => import('./ticket-list.js').then(module => ({ default: module.TicketList })));
 const Admin = lazy(() => import('./admin.js').then(module => ({ default: module.Admin })));
 
-const colors = [themeFromSourceColor(argbFromHex('#5B338A')), themeFromSourceColor(argbFromHex('#FFCE00')),
-  themeFromSourceColor(argbFromHex('#FF009C'))];
-function setTheme(dark: boolean) {
-  const key = dark ? 'dark' : 'light';
-  const primary = colors[0]!.schemes[key].toJSON();
-  const secondary = colors[1]!.schemes[key].toJSON();
-  const tertiary = colors[2]!.schemes[key].toJSON();
+const orinsLogo = new URL('./orins.png', import.meta.url).href;
+
+function applyLightColors() {
+  const lightColors = (hex: string) => themeFromSourceColor(argbFromHex(hex)).schemes.light.toJSON();
+  const primary = lightColors('#5B338A');
+  const secondary = lightColors('#FFCE00');
+  const tertiary = lightColors('#FF009C');
   for (const [name, value] of Object.entries(primary)) {
     const source = /secondary/i.test(name) ? secondary : /tertiary/i.test(name) ? tertiary : primary;
     document.documentElement.style.setProperty('--' + name.replace(/[A-Z]/g, part => '-' + part.toLowerCase()),
       hexFromArgb(source[name as keyof typeof source] ?? value));
   }
-  document.documentElement.style.colorScheme = key;
-  document.documentElement.dataset.theme = key;
-  const neutral = dark
-    ? { background: '#14131a', surface: '#1e1c24', 'on-surface': '#f5f2fa', 'on-background': '#f5f2fa', 'on-surface-variant': '#cfc8da', 'outline-variant': '#494452' }
-    : { background: '#f6f6fa', surface: '#ffffff', 'on-surface': '#24212c', 'on-background': '#24212c', 'on-surface-variant': '#57515f', 'outline-variant': '#dedbe5', primary: '#5B338A' };
+  const neutral = { background: '#f6f6fa', surface: '#ffffff', 'on-surface': '#24212c', 'on-background': '#24212c',
+    'on-surface-variant': '#57515f', 'outline-variant': '#dedbe5', primary: '#5B338A' };
   for (const [name, value] of Object.entries(neutral)) document.documentElement.style.setProperty('--' + name, value);
 }
-setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches);
+applyLightColors();
 
 function Login({ onDone }: { onDone: () => Promise<void> }) {
   const [error, setError] = useState('');
@@ -51,13 +49,19 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
   }
   return <main className="signed-out">
     <section className="panel login">
-      <div className="brand-mark"><Headset {...icon} size={24} /></div>
+      <img className="login-logo" src={orinsLogo} alt={copy.martabakPizzaOrins} width="1280" height="800" />
+      <label className="login-language">{copy.bahasa}
+        <select value={language} onChange={event => changeLanguage(event.target.value === 'en' ? 'en' : 'id')}>
+          <option value="id" lang="id">Bahasa Indonesia</option>
+          <option value="en" lang="en">English</option>
+        </select>
+      </label>
       <h1>{copy.masukKeOrinsHelpdesk}</h1>
       <form onSubmit={login}>
         <label>{copy.email}<input name="email" type="email" autoComplete="username" required /></label>
         <label>{copy.kataSandi}<input name="password" type="password" autoComplete="current-password" required /></label>
         <ErrorLine message={error} />
-        <Button className="button primary" type="submit" isDisabled={busy}>{busy ? 'Memeriksa…' : copy.masuk}</Button>
+        <Button className="button primary" type="submit" isDisabled={busy}>{busy ? copy.cekMasuk : copy.masuk}</Button>
       </form>
     </section>
   </main>;
@@ -89,10 +93,10 @@ function Identify({ onDone }: { onDone: () => Promise<void> }) {
 }
 
 const taskLabels: Record<string, string> = {
-  assign: 'Tugaskan', start: copy.mulaiProses, wait_reporter: copy.tungguPelapor, wait_parts: copy.tungguSparepart,
-  wait_vendor: copy.tungguVendor, continue: copy.lanjutkanProses, resolve: 'Selesaikan', confirm: copy.konfirmasiSelesai,
-  unresolved: copy.masalahBelumBeres, reopen: copy.bukaLagi, cancel: 'Batalkan', return: 'Kembalikan', reject: 'Tolak',
-  approve: 'Setujui', deny: copy.tolakApproval, priority: copy.ubahPrioritas,
+  assign: copy.tugaskan, start: copy.mulaiProses, wait_reporter: copy.tungguPelapor, wait_parts: copy.tungguSparepart,
+  wait_vendor: copy.tungguVendor, continue: copy.lanjutkanProses, resolve: copy.selesaikan, confirm: copy.konfirmasiSelesai,
+  unresolved: copy.masalahBelumBeres, reopen: copy.bukaLagi, cancel: copy.batalkan, return: copy.kembalikan, reject: copy.tolak,
+  approve: copy.setujui, deny: copy.tolakApproval, priority: copy.ubahPrioritas,
   submitted: copy.pengajuanDibuat, resubmitted: copy.pengajuanDikirimUlang, assigned: copy.penugasanDiperbarui,
   approval_reassigned: copy.approvalDialihkan, approval_reminder: copy.pengingatApproval, approval_escalated: copy.approvalDieskalasi,
   priority_overridden: copy.prioritasDiperbarui, auto_closed: copy.ditutupOtomatis, evidence_expired: copy.retensiBuktiBerakhir,
@@ -242,6 +246,7 @@ function TicketView({ id, viewer, warning, onDone }: { id: string; viewer: Viewe
   const canUpload = !['management', 'admin'].includes(viewer.role)
     && !['approval_pending', 'approval_rejected', 'needs_correction', 'rejected_it', 'cancelled', 'closed'].includes(ticket.status);
   const availableActions = workflowActions(ticket, viewer, approval);
+  const statusReason = events.findLast(item => item.detail.status === ticket.status)?.detail.reason;
   const mainActions = availableActions.filter(item => ['assign', 'start', 'resolve', 'continue', 'confirm', 'unresolved', 'approve', 'reopen'].includes(item));
   const extraActions = availableActions.filter(item => !mainActions.includes(item));
   const f = ticket.form;
@@ -260,7 +265,7 @@ function TicketView({ id, viewer, warning, onDone }: { id: string; viewer: Viewe
   ].join('\n') : '';
   return <div className="detail-grid">
     <section className="panel">
-      <div className="section-title"><small>{ticket.number}</small><TicketState ticket={ticket} /></div>
+      <div className="section-title"><small>{ticket.number}</small><TicketState status={ticket.status} priority={ticket.priority} reason={statusReason} /></div>
       <h1>{ticket.title}</h1><p>{ticket.description}</p>
       <dl className="ticket-meta">
         {Object.entries({
@@ -328,16 +333,42 @@ function Queue({ select }: { select: (id: string) => void }) {
     {items?.length === 0 && <p className="panel">{copy.tidakAdaPengajuanYangMenungguApproval}</p>}
     <ul className="ticket-list">{items?.map(item => <ListItemMotion key={item.id}><Button className="ticket-row" onPress={() => select(item.ticket_id)}>
       <span><small>{item.number} · {item.outlet_name}</small><strong>{item.title}</strong><small>{copy.pelapor}: {item.reporter_name}</small></span>
-      <span className="chip"><TicketIcon status="approval_pending" />{copy.menungguApproval}</span>
+      <TicketState status="approval_pending" />
     </Button></ListItemMotion>)}</ul>
   </section>;
 }
 
-function Inbox({ select, refreshUnread }: { select: (id: string) => void; refreshUnread: () => void }) {
+function useNotifications() {
   const [items, setItems] = useState<{ id: string; ticket_id: string; href: string; message: string; read_at: string | null }[]>();
   const [error, setError] = useState('');
   useEffect(() => { void api<NonNullable<typeof items>>('/notifications').then(setItems).catch(error => setError(errorMessage(error))); }, []);
-  return <section><h1>{copy.notifikasi}</h1><ErrorLine message={error} />{items?.length === 0 && <p>{copy.belumAdaNotifikasi}</p>}
+  return { items, error, setError };
+}
+
+function NotificationPreview({ openInbox }: { openInbox: () => void }) {
+  const { items, error } = useNotifications();
+  return <Dialog className="notification-preview">{({ close }) => {
+    const showInbox = () => { close(); openInbox(); };
+    return <>
+    <Heading slot="title">{copy.notifikasi}</Heading>
+    <ErrorLine message={error} />
+    {!items && !error && <p role="status">{copy.memuatNotifikasi}</p>}
+    {items?.length === 0 && <p>{copy.belumAdaNotifikasi}</p>}
+    {items && items.length > 0 && <ul className="notification-preview-list">{items.slice(0, 5).map(item => <li key={item.id}>
+      <Button className="notification-preview-item" onPress={showInbox}>
+        <span>{notificationText(item.message)}</span>{!item.read_at && <span className="chip">{copy.baru}</span>}
+      </Button>
+    </li>)}</ul>}
+    <Button className="button quiet" onPress={showInbox}>{copy.lihatNotifikasi}</Button>
+    </>;
+  }}</Dialog>;
+}
+
+function Inbox({ select, refreshUnread }: { select: (id: string) => void; refreshUnread: () => void }) {
+  const { items, error, setError } = useNotifications();
+  return <section><h1>{copy.notifikasi}</h1><ErrorLine message={error} />
+    {!items && !error && <p role="status">{copy.memuatNotifikasi}</p>}
+    {items?.length === 0 && <p>{copy.belumAdaNotifikasi}</p>}
     <ul className="ticket-list">{items?.map(item => <ListItemMotion key={item.id}>
       <a href={item.href} className="ticket-row" onClick={event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -345,7 +376,7 @@ function Inbox({ select, refreshUnread }: { select: (id: string) => void; refres
         select(item.ticket_id);
         void api(`/notifications/${item.id}`, 'PATCH').then(refreshUnread).catch(error => setError(errorMessage(error)));
       }}>
-        {item.message}{!item.read_at && <span className="chip">{copy.baru}</span>}
+        {notificationText(item.message)}{!item.read_at && <span className="chip">{copy.baru}</span>}
       </a>
     </ListItemMotion>)}</ul></section>;
 }
@@ -361,7 +392,6 @@ function Application() {
   const [{ page, id }, setRoute] = useState(readRoute);
   const [duplicate, setDuplicate] = useState(false);
   const [pickIdentity, setPickIdentity] = useState(false);
-  const [dark, setDark] = useState(window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [error, setError] = useState('');
   const [unread, setUnread] = useState(0);
   const [palette, setPalette] = useState(false);
@@ -408,48 +438,59 @@ function Application() {
     setDuplicate(warning); navigate('detail', id);
   }
   async function logout() {
-    try { await api('/auth/logout', 'POST'); setViewer(null); }
+    try { await api('/auth/logout', 'POST'); setUnread(0); setViewer(null); }
     catch (error) { setError(errorMessage(error)); }
   }
   if (viewer === undefined) return <main className="signed-out"><p role="status">{copy.memuatAplikasi}</p></main>;
   if (!viewer) return <ScreenMotion><Login onDone={who} /></ScreenMotion>;
   const identify = viewer.role === 'outlet' && (pickIdentity || !viewer.crew_id);
   const mustChangePin = viewer.pin_change_required && !identify;
+  const canNavigate = !identify && !mustChangePin;
   const canCreate = ['outlet', 'office', 'sa'].includes(viewer.role) && !identify;
-  const nav = [{ id: 'tickets', label: copy.tiket, glyph: ListTodo }, { id: 'inbox', label: copy.notifikasi, glyph: Bell },
+  const nav = [{ id: 'tickets', label: copy.tiket, glyph: ListTodo },
     ...(['sa', 'admin'].includes(viewer.role) ? [{ id: 'approval', label: copy.approval, glyph: ClipboardCheck }] : []),
     ...(viewer.role === 'admin' ? [{ id: 'admin', label: 'Admin', glyph: Settings2 }] : [])];
-  const toggleTheme = () => { setDark(!dark); setTheme(!dark); };
   return <>
-    <header><div className="app-bar"><Button className="brand" onPress={() => navigate('tickets')}><span className="brand-icon"><Headset {...icon} /></span>{copy.orinsHelpdesk}</Button>
+    <header><div className="app-bar"><Button className="brand" onPress={() => navigate('tickets')}>
+      <img className="header-logo" src={orinsLogo} alt="" width="1280" height="800" />{copy.orinsHelpdesk}
+    </Button>
       <div className="header-actions">
         {showPalette && <Button className="button command-trigger" onPress={() => { setPaletteQuery(''); setPalette(true); }}>
           <Search {...icon} />{copy.cariPerintah}<kbd>Ctrl K</kbd>
         </Button>}
-        {!mobile && <Button className="button quiet desktop-theme-toggle" onPress={toggleTheme}>{dark ? copy.temaTerang : copy.temaGelap}</Button>}
+        {canNavigate && <DialogTrigger>
+          <Button className="icon-button notification-trigger" aria-label={unreadNotificationsLabel(unread)}
+            aria-current={page === 'inbox' ? 'page' : undefined}>
+            <Bell {...icon} />{unread > 0 && <span className="notification-dot" aria-hidden="true" />}
+          </Button>
+          <Popover className="menu-popover notification-popover" placement="bottom end">
+            <NotificationPreview openInbox={() => navigate('inbox')} />
+          </Popover>
+        </DialogTrigger>}
         <MenuTrigger>
-          <Button className="account-trigger" aria-label={copy.akunSaya}><span className="account-avatar"><UserRound {...icon} /></span>
-            <span className="viewer">{viewer.crew_name ?? viewer.display_name}</span><ChevronDown {...icon} />
+          <Button className="icon-button account-trigger" aria-label={copy.akunSaya}>
+            <span className="account-avatar"><UserRound {...icon} /></span>
           </Button>
           <Popover className="menu-popover"><Menu className="action-menu" onAction={key => {
-            if (key === 'theme') toggleTheme();
             if (key === 'identity') setPickIdentity(true);
             if (key === 'credentials') navigate('credentials');
             if (key === 'logout') void logout();
           }}>
-            <MenuItem id="theme">{dark ? copy.temaTerang : copy.temaGelap}</MenuItem>
             {viewer.role === 'outlet' && <MenuItem id="identity">{copy.gantiIdentitas}</MenuItem>}
-            {!identify && !mustChangePin && <MenuItem id="credentials">{copy.kredensial}</MenuItem>}
+            {canNavigate && <MenuItem id="credentials">{copy.kredensial}</MenuItem>}
             <MenuItem id="logout">{copy.keluar}</MenuItem>
+            <MenuSection aria-label={copy.bahasa} selectionMode="single" disallowEmptySelection selectedKeys={[language]}
+              onSelectionChange={keys => changeLanguage(keys !== 'all' && keys.has('en') ? 'en' : 'id')}>
+              <MenuItem id="id" lang="id" textValue="Bahasa Indonesia">{({ isSelected }) => isSelected ? '✓ Bahasa Indonesia' : 'Bahasa Indonesia'}</MenuItem>
+              <MenuItem id="en" lang="en" textValue="English">{({ isSelected }) => isSelected ? '✓ English' : 'English'}</MenuItem>
+            </MenuSection>
           </Menu></Popover>
         </MenuTrigger>
       </div></div></header>
     <div className="shell">
-      {!identify && !mustChangePin && <nav aria-label={copy.navigasiUtama}>
+      {canNavigate && <nav aria-label={copy.navigasiUtama}>
         {nav.map(item => <Button key={item.id} className="nav-button" aria-current={item.id === page ? 'page' : undefined}
-          aria-label={item.id === 'inbox' ? unreadNotificationsLabel(unread) : undefined}
-          onPress={() => navigate(item.id)}><item.glyph {...icon} /><span>{item.label}</span>
-          {item.id === 'inbox' && unread > 0 && <span className="nav-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</Button>)}
+          onPress={() => navigate(item.id)}><item.glyph {...icon} /><span>{item.label}</span></Button>)}
       </nav>}
       <main>
         <ErrorLine message={error} />
@@ -471,7 +512,7 @@ function Application() {
     <AnimatePresence>{showPalette && palette && <ModalMotion key="palette" isOpen onOpenChange={setPalette} isDismissable className="modal command-modal">
       <Dialog className="panel dialog"><Heading slot="title">{copy.pintasanIt}</Heading>
         <TicketSearch value={paletteQuery} setValue={setPaletteQuery} select={select} autoFocus />
-        <div className="command-pages">{[{ id: 'tickets', label: copy.antreanIt }, { id: 'inbox', label: copy.notifikasi },
+        <div className="command-pages">{[{ id: 'tickets', label: copy.antreanIt },
           { id: 'credentials', label: copy.kredensial }].map(item => <Button key={item.id} className="button quiet" onPress={() => navigate(item.id)}>
           {item.label}<ArrowRight {...icon} />
         </Button>)}</div>
@@ -480,4 +521,5 @@ function Application() {
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><I18nProvider locale="id-ID"><AppMotion><Application /></AppMotion></I18nProvider></StrictMode>);
+document.documentElement.lang = language;
+createRoot(document.getElementById('root')!).render(<StrictMode><I18nProvider locale={locale}><AppMotion><Application /></AppMotion></I18nProvider></StrictMode>);

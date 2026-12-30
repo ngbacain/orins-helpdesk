@@ -1,4 +1,4 @@
-import { copy } from './i18n/id.js';
+import { copy } from './i18n/index.js';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ButtonMotion as Button } from './animation.js';
 import { api, errorMessage } from './api.js';
@@ -132,7 +132,8 @@ export function Admin() {
     finally { setBusy(false); }
   }
 
-  return <section className="panel form-panel"><h1>{copy.konfigurasiAdmin}</h1>
+  return <section className="panel form-panel workspace-form"><h1>{copy.konfigurasiAdmin}</h1>
+    <div className="form-columns admin-selectors">
     <ResponsiveSelect label={copy.jenisKonfigurasi} value={resource} items={Object.entries(resources).map(([id, config]) => ({ id, name: config.label }))}
       onChange={type => {
         if (!type) return;
@@ -143,7 +144,8 @@ export function Admin() {
       items={[{ id: '', name: copy.tambahData }, ...rows.map((row, index) => ({ id: String(index),
         name: String(row.name ?? row.display_name ?? row.id ?? [row.area_id, row.outlet_id, row.identity_id, row.category_id].filter(Boolean).join(' · ')),
       }))]} />}
-    <form onSubmit={save}><fieldset disabled={busy}>
+    </div>
+    <form onSubmit={save}><fieldset className="form-columns" disabled={busy}>
       {fields.map(field => {
         const opts = typeof field.choices === 'string' ? (choices[field.choices] ?? []) : (field.choices ?? []);
         const value = input[field.key];

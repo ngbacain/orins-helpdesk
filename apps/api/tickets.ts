@@ -29,6 +29,8 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
   app.get('/tickets', async request => {
     const actor = await currentActor(db, request);
     const query = z.object({ status: z.enum(statuses).optional(), before: z.string().max(70).optional(),
+      statuses: z.string().max(256).transform(value => value.split(','))
+        .pipe(z.array(z.enum(statuses)).min(1).max(statuses.length)).optional(),
       q: z.string().trim().max(100).optional(), outletId: idSchema.optional(),
       assignment: z.enum(['mine', 'unassigned']).optional(),
       limit: z.coerce.number().int().min(1).max(100).default(30) }).parse(request.query);
@@ -46,6 +48,7 @@ export function ticketRoutes(app: FastifyInstance, db: Database) {
         LEFT JOIN accounts a ON a.public_id=t.assignee_id
         WHERE ${ticketScope(actor)}
         ${query.status ? sql`AND t.status=${query.status}` : sql``}
+        ${query.statuses ? sql`AND t.status IN (${sql.join(query.statuses.map(status => sql`${status}`), sql`, `)})` : sql``}
         ${query.outletId ? sql`AND t.outlet_id=${query.outletId}` : sql``}
         ${query.assignment === 'mine' ? sql`AND t.assignee_id=${actor.id}` :
       query.assignment === 'unassigned' ? sql`AND t.assignee_id IS NULL` : sql``}

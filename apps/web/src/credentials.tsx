@@ -1,4 +1,4 @@
-import { copy } from './i18n/id.js';
+import { copy } from './i18n/index.js';
 import { useState, type FormEvent } from 'react';
 import { ButtonMotion as Button } from './animation.js';
 import { api, errorMessage, type Viewer } from './api.js';

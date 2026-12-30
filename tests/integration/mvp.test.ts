@@ -89,6 +89,27 @@ it('menolak database yang memiliki tabel di skema lain', async () => {
 });
 
 describe('MVP dengan PostgreSQL tertanam', () => {
+  it('memfilter beberapa status asli sebelum paginasi dan menjaga cakupan outlet', async () => {
+    const crew = await login('outlet-a', 'crew-a');
+    const otherCrew = await login('outlet-b', 'crew-b');
+    const ids: string[] = [];
+    for (const cookie of [crew, crew, otherCrew]) {
+      const result = await request('POST', '/tickets', cookie, basic, randomUUID());
+      expectCode(result, 201);
+      ids.push(result.json().id);
+    }
+    await env.db.execute(sql`UPDATE tickets SET status='assigned' WHERE public_id=${ids[1]}::uuid`);
+    const filter = '/tickets?statuses=new,assigned&limit=1';
+    const first = await request('GET', filter, crew);
+    expectCode(first, 200);
+    expect(first.json().items).toMatchObject([{ id: ids[1], status: 'assigned' }]);
+    const second = await request('GET', filter + '&before=' + encodeURIComponent(first.json().next), crew);
+    expectCode(second, 200);
+    expect(second.json()).toMatchObject({ items: [{ id: ids[0], status: 'new' }], next: null });
+    expect((await request('GET', '/tickets?status=assigned', crew)).json().items)
+      .toMatchObject([{ id: ids[1] }]);
+    expectCode(await request('GET', '/tickets?statuses=new,waiting', crew), 400);
+  });
   it('memprovisikan akun office melalui admin dan menolak akses rekan satu departemen', async () => {
     const admin = await login('admin');
     const detail = { id: 'office-mvp-test', name: 'CONTOH Departemen Office' };
@@ -194,6 +215,9 @@ describe('MVP dengan PostgreSQL tertanam', () => {
     const assigned = await request('POST', `/tickets/${id}/assignments`, sup, { assigneeId: 'agent', version: 1 });
     expectCode(assigned, 200);
     expectCode(await request('POST', `/tickets/${id}/pos/reviews`, agent, { action: 'return', version: 2, reason: 'CONTOH bukti perlu diperbaiki' }), 200);
+    const waiting = await request('GET', '/tickets?statuses=approval_pending,waiting_reporter,waiting_parts,waiting_vendor,needs_correction&q=SM501', crew);
+    expectCode(waiting, 200);
+    expect(waiting.json().items).toMatchObject([{ id, status: 'needs_correction' }]);
     const cross = await request('POST', '/tickets/duplicate-check', other, { replacementNo: 'SM501' });
     expectCode(cross, 200);
     expect(cross.json()).toEqual({ duplicateWarning: true });

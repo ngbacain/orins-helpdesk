@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { ComboBox, Input, Label, ListBox, ListBoxItem, Popover, Select, SelectValue } from 'react-aria-components';
 import { api, type Ticket } from './api.js';
-import { copy } from './i18n/id.js';
+import { copy } from './i18n/index.js';
 import { ButtonMotion as Button, SheetMotion } from './animation.js';
 
 export const icon = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const;

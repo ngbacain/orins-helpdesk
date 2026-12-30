@@ -22,31 +22,15 @@ async function login(page: Page, user: string, crew = false, password = fixture.
   await expect(page.getByRole('navigation', { name: 'Navigasi utama' })).toBeVisible();
 }
 
-async function setColorTheme(page: Page, theme: 'light' | 'dark') {
-  const html = page.locator('html');
-  if (await html.getAttribute('data-theme') === theme) return;
-  const name = theme === 'dark' ? 'Tema gelap' : 'Tema terang';
-  const desktopButton = page.getByRole('button', { name, exact: true });
-  if (page.viewportSize()!.width < 600) {
-    await page.getByRole('button', { name: 'Akun saya' }).click();
-    await page.getByRole('menuitem', { name, exact: true }).click();
-  } else await desktopButton.click();
-  await expect(html).toHaveAttribute('data-theme', theme);
-}
-
 async function capture(page: Page, name: string, info: TestInfo) {
   const original = page.viewportSize();
   for (const width of [360, 768, 1440]) {
     await page.setViewportSize({ width, height: 920 });
-    await setColorTheme(page, 'light');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (name === 'portal') await checkContrast(page);
     await page.screenshot({ path: info.outputPath(`${name}-${width}-terang.png`), fullPage: true, animations: 'disabled' });
-    await setColorTheme(page, 'dark');
-    if (name === 'portal') await checkContrast(page);
-    await page.screenshot({ path: info.outputPath(`${name}-${width}-gelap.png`), fullPage: true, animations: 'disabled' });
   }
-  await setColorTheme(page, 'light');
   if (original) await page.setViewportSize(original);
 }
 
@@ -74,6 +58,10 @@ test('B1 tautan detail bertahan saat refresh dan kembali ke antrean dengan Back'
   const page = await browser.newPage({ baseURL: fixture.url });
   try {
     await login(page, 'outlet-a', true);
+    const favicon = await page.locator('link[rel="icon"]').getAttribute('href');
+    const iconResponse = await page.request.get(favicon!);
+    expect(iconResponse.ok()).toBe(true);
+    expect(iconResponse.headers()['content-type']).toMatch(/^image\/png/);
     const create = await page.request.post('/api/v1/tickets', { headers: { 'Idempotency-Key': 'browser-route-red' },
       data: { categoryId: 'outlet-incident', title: 'CONTOH detail browser', description: 'CONTOH' } });
     expect(create.status()).toBe(201);
@@ -88,7 +76,7 @@ test('B1 tautan detail bertahan saat refresh dan kembali ke antrean dengan Back'
   } finally { await page.close(); }
 });
 
-test('B2 admin mengatur master melalui field dan dropdown', async ({ browser }) => {
+test('B2 admin mengatur master melalui field dan dropdown', async ({ browser }, info) => {
   const page = await browser.newPage({ baseURL: fixture.url });
   try {
     const adminChunks: string[] = [];
@@ -106,29 +94,71 @@ test('B2 admin mengatur master melalui field dan dropdown', async ({ browser }) 
     await page.getByRole('combobox', { name: 'Area', exact: true }).selectOption('area-a');
     await page.getByRole('button', { name: 'Simpan konfigurasi' }).click();
     await expect(page.getByText('Konfigurasi tersimpan.', { exact: true })).toBeVisible();
+    await capture(page, 'admin', info);
   } finally { await page.close(); }
 });
 
-test('A1 badge IT mengambil hitungan baru sendiri dan notifikasi punya tautan tiket', async ({ browser }) => {
+test('A1 lonceng di header menandai notifikasi belum dibaca dan membuka tautan tiket', async ({ browser }, info) => {
   const adminView = await browser.newPage({ baseURL: fixture.url });
   const crewView = await browser.newPage({ baseURL: fixture.url });
   try {
     await adminView.clock.install();
     await login(adminView, 'agent');
-    await expect(adminView.getByRole('button', { name: 'Notifikasi, 0 belum dibaca' })).toBeVisible();
+    const header = adminView.getByRole('banner');
+    const bell = header.getByRole('button', { name: /^Notifikasi,/ });
+    const dot = bell.locator('.notification-dot');
+    await expect(bell).toHaveAccessibleName('Notifikasi, 0 belum dibaca');
+    await expect(bell).toHaveText('');
+    await expect(dot).toHaveCount(0);
+    await expect(adminView.getByRole('navigation').getByRole('button', { name: /Notifikasi/ })).toHaveCount(0);
+    await expect(header.getByRole('button', { name: 'Akun saya' })).toHaveText('');
     await login(crewView, 'outlet-a', true);
     const submitted = await crewView.request.post('/api/v1/tickets', { headers: { 'Idempotency-Key': 'inbox-test-new' },
       data: { categoryId: 'outlet-incident', title: 'CONTOH Notifikasi Poll', description: 'CONTOH' } });
     expect(submitted.status()).toBe(201);
     const { id, number } = await submitted.json() as { id: string; number: string };
     await adminView.clock.fastForward(45000);
-    await adminView.getByRole('button', { name: 'Notifikasi, 1 belum dibaca' }).click();
+    await expect(bell).toHaveAccessibleName('Notifikasi, 1 belum dibaca');
+    await expect(dot).toBeVisible();
+    await bell.click();
+    const preview = adminView.getByRole('dialog', { name: 'Notifikasi' });
+    const notification = preview.getByRole('button', { name: new RegExp(number) });
+    await expect(notification).toBeVisible();
+    await expect(adminView).toHaveURL('/');
+    await capture(adminView, 'pratinjau-notifikasi', info);
+    await notification.click();
+    await expect(preview).toHaveCount(0);
+    await expect(adminView).toHaveURL('/?halaman=inbox');
+    await expect(bell).toHaveAttribute('aria-current', 'page');
     const link = adminView.getByRole('link', { name: new RegExp(number) });
     await expect(link).toHaveAttribute('href', '/tickets/' + id);
+    await capture(adminView, 'notifikasi', info);
     await link.click();
     await expect(adminView.getByRole('heading', { name: 'CONTOH Notifikasi Poll' })).toBeVisible();
-    await expect(adminView.getByRole('button', { name: 'Notifikasi, 0 belum dibaca' })).toBeVisible();
+    await expect(bell).toHaveAccessibleName('Notifikasi, 0 belum dibaca');
+    await expect(dot).toHaveCount(0);
   } finally { await Promise.all([adminView.close(), crewView.close()]); }
+});
+
+test('bahasa Inggris dapat dipilih sebelum masuk dan bahasa Indonesia dari profil', async ({ browser }) => {
+  const page = await browser.newPage({ baseURL: fixture.url });
+  try {
+    await page.goto('/');
+    await page.getByRole('combobox', { name: 'Bahasa' }).selectOption('en');
+    await expect(page.getByRole('heading', { name: 'Sign in to Orins Helpdesk' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    expect(await page.evaluate(async () => (await document.fonts.load('16px "Plus Jakarta Sans Variable"')).length)).toBeGreaterThan(0);
+    await page.getByLabel('Email', { exact: true }).fill('agent@contoh.invalid');
+    await page.getByLabel('Password', { exact: true }).fill(fixture.credentials.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'IT queue' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'IT queue' })).toBeVisible();
+    await page.getByRole('button', { name: 'My account' }).click();
+    await page.getByRole('menuitemradio', { name: 'Bahasa Indonesia' }).click();
+    await expect(page.getByRole('heading', { name: 'Antrean IT' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'id');
+  } finally { await page.close(); }
 });
 
 test('B4/B5 crew mengirim insiden lewat kategori ikon, foto dan satu kalimat', async ({ browser }) => {
@@ -226,14 +256,28 @@ test('antrean IT tetap selebar 360 px sebelum React menerima perubahan breakpoin
 
 test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmasi', async ({ browser }, info) => {
   test.setTimeout(120000);
-  const outletContext = await browser.newContext({ baseURL: fixture.url, viewport: { width: 360, height: 800 }, colorScheme: 'light' });
+  const outletContext = await browser.newContext({ baseURL: fixture.url, viewport: { width: 360, height: 800 }, colorScheme: 'dark' });
   const saContext = await browser.newContext({ baseURL: fixture.url });
   const itContext = await browser.newContext({ baseURL: fixture.url });
   const agentContext = await browser.newContext({ baseURL: fixture.url });
   try {
     const crew = await outletContext.newPage();
+    await crew.goto('/');
+    const loginLogo = crew.getByRole('img', { name: 'Martabak Pizza Orins' });
+    await expect(loginLogo).toBeVisible();
+    await expect(loginLogo).toHaveJSProperty('naturalWidth', 1280);
+    await capture(crew, 'masuk', info);
     await login(crew, 'outlet-a', true);
     await expect(crew.getByRole('heading', { name: 'Tiket', exact: true })).toBeVisible();
+    await expect(crew.locator('header img')).toHaveJSProperty('naturalWidth', 1280);
+    await crew.getByRole('button', { name: 'Akun saya' }).click();
+    await expect(crew.getByRole('menuitem', { name: /Tema (gelap|terang)/ })).toHaveCount(0);
+    await crew.keyboard.press('Escape');
+    await crew.setViewportSize({ width: 1440, height: 920 });
+    await expect(crew.getByRole('button', { name: /Tema (gelap|terang)/ })).toHaveCount(0);
+    const contentBounds = await crew.locator('.shell main section').boundingBox();
+    expect(contentBounds!.x + contentBounds!.width).toBeGreaterThanOrEqual(1420);
+    await crew.setViewportSize({ width: 360, height: 800 });
     await capture(crew, 'portal', info);
     await crew.getByRole('button', { name: 'Buat tiket', exact: true }).click();
     await crew.getByRole('button', { name: 'Void Transaksi', exact: true }).click();
@@ -261,7 +305,8 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await crew.getByLabel('Detail masalah', { exact: true }).fill('CONTOH pesanan Takeaway dibatalkan');
     await crew.getByRole('button', { name: 'Kirim tiket', exact: true }).click();
     await expect(crew.getByRole('heading', { name: 'Void Transaksi · SM90001' })).toBeVisible();
-    await expect(crew.getByText('P2 · Menunggu Approval', { exact: true })).toBeVisible();
+    await expect(crew.getByTestId('ticket-state')).toHaveText('P2 · Menunggu');
+    await expect(crew.locator('.ticket-state-caption')).toHaveText('Menunggu Approval');
     await expect(crew.getByText(/Nama Outlet: CONTOH Outlet A/)).toBeVisible();
     await expect(crew.locator('pre')).not.toContainText('Nomor pengganti');
     await expect(crew.getByRole('img', { name: 'Bukti tiket' })).toBeVisible();
@@ -308,15 +353,28 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await expect(supervisor.locator('[data-motion-screen]')).toHaveCSS('transform', 'none');
     expect(await supervisor.getByRole('button', { name: 'Kanban', exact: true }).evaluate(button => getComputedStyle(button).transitionDuration)).toBe('0s');
     await supervisor.getByRole('button', { name: 'Kanban', exact: true }).click();
-    await expect(supervisor.getByRole('heading', { name: 'Baru', exact: true })).toBeVisible();
+    await expect(supervisor.getByRole('region', { name: 'Kanban status tiket' }).getByRole('heading'))
+      .toHaveText(['Baru', 'Diproses', 'Menunggu', 'Selesai', 'Ditutup', 'Ditolak / Batal']);
     await expect(supervisor.getByRole('button', { name: /Void Transaksi · SM90001.*Pelapor: CONTOH Crew A/ })).toBeVisible();
     await supervisor.getByRole('button', { name: 'Tabel', exact: true }).click();
     await supervisor.getByRole('button', { name: /Void Transaksi · SM90001/ }).click();
     await supervisor.getByRole('button', { name: 'Tugaskan', exact: true }).click();
-    await supervisor.getByRole('combobox', { name: 'Agent IT', exact: true }).fill('CONTOH agent');
+    const agentPicker = supervisor.getByRole('combobox', { name: 'Agent IT', exact: true });
+    await expect(agentPicker).toHaveValue('CONTOH agent');
+    await agentPicker.press('ArrowDown');
     await supervisor.getByRole('option', { name: 'CONTOH agent', exact: true }).click();
     await supervisor.getByRole('dialog').getByRole('button', { name: 'Tugaskan', exact: true }).click();
-    await expect(supervisor.getByText('P2 · Ditugaskan', { exact: true })).toBeVisible();
+    await expect(supervisor.getByTestId('ticket-state')).toHaveText('P2 · Diproses');
+    await expect(supervisor.locator('.ticket-state-caption')).toHaveText('Ditugaskan');
+    await supervisor.getByRole('navigation').getByRole('button', { name: 'Tiket', exact: true }).click();
+    await supervisor.locator('.section-title').getByRole('button', { name: /status/i }).click();
+    await expect(supervisor.getByRole('listbox').getByRole('option'))
+      .toHaveText(['Semua status', 'Baru', 'Diproses', 'Menunggu', 'Selesai', 'Ditutup', 'Ditolak / Batal']);
+    const groupResponse = supervisor.waitForResponse(response =>
+      new URL(response.url()).searchParams.get('statuses') === 'assigned,processing,reopened');
+    await supervisor.getByRole('option', { name: 'Diproses', exact: true }).click();
+    expect((await groupResponse).ok()).toBe(true);
+    await expect(supervisor.getByRole('row', { name: /Void Transaksi · SM90001.*Diproses.*Ditugaskan/ })).toBeVisible();
 
     const agent = await agentContext.newPage();
     await login(agent, 'agent');
@@ -401,10 +459,12 @@ test('admin membuat akun office, pelapor mengoreksi solusi lalu mengonfirmasi, d
       .getByRole('cell', { name: 'CONTOH office-pelapor-e2e', exact: true })).toBeVisible();
     await supervisor!.getByRole('button', { name: 'CONTOH Printer Office E2E', exact: true }).click();
     await supervisor!.getByRole('button', { name: 'Tugaskan', exact: true }).click();
-    await supervisor!.getByRole('combobox', { name: 'Agent IT', exact: true }).fill('CONTOH agent');
+    const agentPicker = supervisor!.getByRole('combobox', { name: 'Agent IT', exact: true });
+    await expect(agentPicker).toHaveValue('CONTOH agent');
+    await agentPicker.press('ArrowDown');
     await supervisor!.getByRole('option', { name: 'CONTOH agent', exact: true }).click();
     await supervisor!.getByRole('dialog').getByRole('button', { name: 'Tugaskan', exact: true }).click();
-    await expect(supervisor!.getByText('P3 · Ditugaskan', { exact: true })).toBeVisible();
+    await expect(supervisor!.getByTestId('ticket-state')).toHaveText('P3 · Diproses');
 
     await login(agent!, 'agent');
     await agent!.getByRole('button', { name: 'CONTOH Printer Office E2E', exact: true }).click();
