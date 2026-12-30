@@ -1,13 +1,17 @@
 import { channelLabels, copy, exceptionLabels, menuScopeLabels, statusLabels, unreadNotificationsLabel, voidKindLabels } from './i18n/id.js';
 import { lazy, StrictMode, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Button, Dialog, Heading, I18nProvider, Modal } from 'react-aria-components';
+import { Dialog, Heading, I18nProvider, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { ArrowRight, Bell, ChevronDown, CircleAlert, CircleCheck, CirclePause, CircleX, ClipboardCheck, Columns3,
+  Ellipsis, Headset, List, ListTodo, Minus, Plus, Search, Settings2, UserRound } from 'lucide-react';
 import { argbFromHex, hexFromArgb, themeFromSourceColor } from '@material/material-color-utilities';
 import { statuses } from '../../../packages/ticket-values.js';
 import { api, errorMessage, jakarta, type Approval, type Identity, type Ticket, type TicketDetail, type Viewer } from './api.js';
 import { compress } from './evidence.js';
 import { Admin } from './admin.js';
 import { Credentials } from './credentials.js';
+import { ChoiceSelect, ResponsiveSelect, SearchPicker, Segmented, TicketSearch, icon, useMobile } from './ui.js';
+import { AnimatePresence, AppMotion, ButtonMotion as Button, ListItemMotion, ModalMotion, ScreenMotion, useDesktopScroll } from './animation.js';
 import './style.css';
 
 const TicketForm = lazy(() => import('./ticket-form.js').then(module => ({ default: module.TicketForm })));
@@ -25,6 +29,11 @@ function setTheme(dark: boolean) {
       hexFromArgb(source[name as keyof typeof source] ?? value));
   }
   document.documentElement.style.colorScheme = key;
+  document.documentElement.dataset.theme = key;
+  const neutral = dark
+    ? { background: '#14131a', surface: '#1e1c24', 'on-surface': '#f5f2fa', 'on-background': '#f5f2fa', 'on-surface-variant': '#cfc8da', 'outline-variant': '#494452' }
+    : { background: '#f6f6fa', surface: '#ffffff', 'on-surface': '#24212c', 'on-background': '#24212c', 'on-surface-variant': '#57515f', 'outline-variant': '#dedbe5', primary: '#5B338A' };
+  for (const [name, value] of Object.entries(neutral)) document.documentElement.style.setProperty('--' + name, value);
 }
 setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches);
 
@@ -45,8 +54,8 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
     finally { setBusy(false); }
   }
   return <main className="signed-out">
-    <div className="brand-mark" aria-hidden="true">O</div>
     <section className="panel login">
+      <div className="brand-mark"><Headset {...icon} size={24} /></div>
       <h1>{copy.masukKeOrinsHelpdesk}</h1>
       <form onSubmit={login}>
         <label>{copy.email}<input name="email" type="email" autoComplete="username" required /></label>
@@ -60,22 +69,23 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
 
 function Identify({ onDone }: { onDone: () => Promise<void> }) {
   const [identities, setIdentities] = useState<Identity[]>([]);
+  const [identityId, setIdentity] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { void api<Identity[]>('/auth/outlet/identities').then(setIdentities).catch(error => setError(errorMessage(error))); }, []);
   async function identify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError('');
     const data = new FormData(event.currentTarget);
-    const identity = identities.find(item => item.id + ':' + item.role === data.get('identity'));
+    const identity = identities.find(item => item.id + ':' + item.role === selected);
     if (!identity) { setBusy(false); return; }
     try { await api('/auth/outlet/identify', 'POST', { identityId: identity.id, role: identity.role, pin: data.get('pin') }); await onDone(); }
     catch (error) { setError(errorMessage(error)); }
     finally { setBusy(false); }
   }
+  const options = identities.map(person => ({ id: person.id + ':' + person.role, name: `${person.display_name} (${person.role === 'so' ? 'SO' : copy.crew})` }));
+  const selected = identityId ?? options[0]?.id ?? '';
   return <section className="panel form-panel"><h1>{copy.pilihIdentitasOutlet}</h1><form onSubmit={identify}>
-    <label>{copy.identitas}<select name="identity" required>
-      {identities.map(person => <option key={person.id + person.role} value={person.id + ':' + person.role}>{person.display_name} ({person.role === 'so' ? 'SO' : copy.crew})</option>)}
-    </select></label>
+    <ResponsiveSelect label={copy.identitas} required items={options} value={selected} onChange={setIdentity} />
     <label>PIN<input name="pin" type="password" inputMode="numeric" pattern="[0-9]{6,12}" required /></label>
     <ErrorLine message={error} />
     <Button className="button primary" type="submit" isDisabled={!identities.length || busy}>{copy.lanjutkan}</Button>
@@ -83,16 +93,11 @@ function Identify({ onDone }: { onDone: () => Promise<void> }) {
 }
 
 function TicketIcon({ priority, status }: { priority?: number; status?: Ticket['status'] }) {
-  const paths = {
-    ok: 'M3 8l3 3 7-7', wait: 'M6 3v10M10 3v10', stop: 'M4 4l8 8m0-8l-8 8',
-    progress: 'M4 8h8m-4-4 4 4-4 4', alert: 'M8 3v6m0 3v1', regular: 'M4 8h8',
-  };
-  const variant = priority ? (priority <= 2 ? 'alert' : 'regular') :
-    ['closed', 'resolved'].includes(status ?? '') ? 'ok' :
-      ['approval_rejected','rejected_it','cancelled'].includes(status ?? '') ? 'stop' :
-        status?.startsWith('waiting') || status === 'approval_pending' ? 'wait' : 'progress';
-  return <svg aria-hidden="true" className="ticket-icon" width="16" height="16" viewBox="0 0 16 16" fill="none"
-    stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={paths[variant]} /></svg>;
+  const Symbol = priority ? (priority <= 2 ? CircleAlert : Minus) :
+    ['closed', 'resolved'].includes(status ?? '') ? CircleCheck :
+      ['approval_rejected','rejected_it','cancelled'].includes(status ?? '') ? CircleX :
+        status?.startsWith('waiting') || status === 'approval_pending' ? CirclePause : ArrowRight;
+  return <Symbol {...icon} className="ticket-icon" />;
 }
 
 function TicketState({ ticket }: { ticket: Pick<Ticket, 'status' | 'priority'> }) {
@@ -108,12 +113,18 @@ function TicketList({ select, title, workQueue }: { select: (id: string) => void
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [layout, setLayout] = useState<'table' | 'kanban'>('table');
+  const [lifecycle, setLifecycle] = useState<'all' | 'active' | 'done'>('all');
+  const [order, setOrder] = useState('newest');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [outlet, setOutlet] = useState('');
   const [assignment, setAssignment] = useState('');
   const [outlets, setOutlets] = useState<{ id: string; name: string }[]>([]);
+  const [rowMenu, setRowMenu] = useState<string | null>(null);
   const querySequence = useRef(0);
+  const isDone = (state: string) => ['resolved', 'closed', 'cancelled', 'approval_rejected', 'rejected_it'].includes(state);
+  const shownTickets = (order === 'oldest' ? [...tickets].reverse() : tickets)
+    .filter(ticket => lifecycle === 'all' || isDone(ticket.status) === (lifecycle === 'done'));
   async function load(before?: string) {
     const sequence = ++querySequence.current;
     setLoading(true); setError('');
@@ -136,56 +147,67 @@ function TicketList({ select, title, workQueue }: { select: (id: string) => void
     if (workQueue) void api<typeof outlets>('/outlets').then(setOutlets).catch(error => setError(errorMessage(error)));
   }, [workQueue]);
   const ticketList = (items: Ticket[]) => <ul className="ticket-list">
-    {items.map(ticket => <li key={ticket.id}><Button className="ticket-row" onPress={() => select(ticket.id)}>
+    {items.map(ticket => <ListItemMotion key={ticket.id}><Button className="ticket-row" onPress={() => select(ticket.id)}>
       <span><small>{ticket.number} · {jakarta.format(new Date(ticket.created_at))}</small><strong>{ticket.title}</strong>
         {workQueue && <small>{copy.pelapor}: {ticket.reporter_name}</small>}
       </span>
       <TicketState ticket={ticket} />
-    </Button></li>)}
+    </Button></ListItemMotion>)}
   </ul>;
-  const lanes = statuses.map(state => ({ state, tickets: tickets.filter(ticket => ticket.status === state) }))
+  const lanes = statuses.map(state => ({ state, tickets: shownTickets.filter(ticket => ticket.status === state) }))
     .filter(lane => lane.tickets.length > 0);
   return <section>
-    <div className="section-title"><h1>{title}</h1>
-      <label className="inline">{copy.status}<select value={status} onChange={event => setStatus(event.target.value)}><option value="">{copy.semuaStatus}</option>
-        {statuses.map(item => <option key={item} value={item}>{statusLabels[item]}</option>)}
-      </select></label>
+    <div className="section-title"><h1 data-home-reveal="">{title}</h1>
+      <ChoiceSelect label={copy.status} value={status || 'all'} onChange={value => { setStatus(value === 'all' ? '' : value); setLifecycle('all'); }}
+        items={[{ id: 'all', name: copy.semuaStatus }, ...statuses.map(id => ({ id, name: statusLabels[id] }))]} />
     </div>
     {workQueue && <form className="queue-filters" onSubmit={event => { event.preventDefault(); setAppliedSearch(search.trim()); }}>
-      <label>{copy.cariTiket}<input type="search" value={search} maxLength={100} onChange={event => {
-        setSearch(event.target.value);
-        if (!event.target.value) setAppliedSearch('');
-      }} placeholder={copy.nomorTiketNomorSmAtauOutlet} /></label>
+      <TicketSearch value={search} setValue={value => { setSearch(value); if (!value) setAppliedSearch(''); }} select={select} />
       <Button className="button" type="submit">{copy.cari}</Button>
-      <label>{copy.outlet}<select value={outlet} onChange={event => setOutlet(event.target.value)}>
-        <option value="">{copy.semuaOutlet}</option>{outlets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select></label>
-      <label>{copy.penugasan}<select value={assignment} onChange={event => setAssignment(event.target.value)}>
-        <option value="">{copy.semuaTiket}</option><option value="mine">{copy.tiketSaya}</option><option value="unassigned">{copy.belumDitugaskan}</option>
-      </select></label>
+      <SearchPicker label={copy.outlet} items={[{ id: 'all', name: copy.semuaOutlet }, ...outlets]} value={outlet || 'all'}
+        onChange={value => setOutlet(value === 'all' ? '' : value)} />
+      <ChoiceSelect label={copy.penugasan} value={assignment || 'all'} onChange={value => setAssignment(value === 'all' ? '' : value)}
+        items={[{ id: 'all', name: copy.semuaTiket }, { id: 'mine', name: copy.tiketSaya }, { id: 'unassigned', name: copy.belumDitugaskan }]} />
+      <ChoiceSelect label={copy.urutan} value={order} onChange={setOrder}
+        items={[{ id: 'newest', name: copy.terbaru }, { id: 'oldest', name: copy.terlama }]} />
     </form>}
-    {workQueue && <div className="actions" role="group" aria-label={copy.tampilanAntrean}>
-      <Button className="button" aria-pressed={layout === 'table'} onPress={() => setLayout('table')}>{copy.tabel}</Button>
-      <Button className="button" aria-pressed={layout === 'kanban'} onPress={() => setLayout('kanban')}>{copy.kanban}</Button>
-    </div>}
+    <div className="queue-toolbar">
+      <Segmented label={copy.filterSiklusTiket} value={lifecycle} choices={[{ value: 'all', label: copy.semuaTiket },
+        { value: 'active', label: copy.aktif }, { value: 'done', label: copy.selesai }]}
+        onChange={value => { setLifecycle(value); setStatus(''); }} />
+      {workQueue && <Segmented label={copy.tampilanAntrean} value={layout}
+        choices={[{ value: 'table', label: copy.tabel, glyph: <List {...icon} /> }, { value: 'kanban', label: copy.kanban, glyph: <Columns3 {...icon} /> }]}
+        onChange={setLayout} />}
+    </div>
     <ErrorLine message={error} />
     {loading && <p role="status">{copy.memuatTiket}</p>}
-    {!loading && !error && !tickets.length && <p className="panel">{copy.belumAdaTiketPadaDaftarIni}</p>}
-    {!workQueue && ticketList(tickets)}
+    {!loading && !error && !shownTickets.length && <p className="panel empty-state">{copy.belumAdaTiketPadaDaftarIni}</p>}
+    {!workQueue && ticketList(shownTickets)}
     {workQueue && layout === 'kanban' && lanes.length > 0 && <div className="kanban" aria-label={copy.kanbanStatusTiket}>
       {lanes.map(lane => <section className="panel" key={lane.state}><h2>{statusLabels[lane.state]}</h2>{ticketList(lane.tickets)}</section>)}
     </div>}
-    {workQueue && layout === 'table' && tickets.length > 0 && <div className="table-wrap">
+    {workQueue && layout === 'table' && shownTickets.length > 0 && <div className="table-wrap" tabIndex={0} role="region" aria-label={copy.daftarAntreanIt}>
       <table><caption className="sr-only">{copy.daftarAntreanIt}</caption><thead><tr><th scope="col">{copy.tiket}</th><th scope="col">{copy.outletDepartemen}</th>
         <th scope="col">{copy.pelapor}</th><th scope="col">{copy.kategori}</th><th scope="col">{copy.petugas}</th>
         <th scope="col">{copy.umur}</th><th scope="col">{copy.status}</th>
-        <th scope="col">{copy.prioritas}</th></tr></thead><tbody>
-        {tickets.map(ticket => <tr key={ticket.id}><td><small>{ticket.number}</small>
+        <th scope="col">{copy.prioritas}</th><th scope="col"><span className="sr-only">{copy.aksiTiket}</span></th></tr></thead><tbody>
+        {shownTickets.map(ticket => <tr key={ticket.id} onContextMenu={event => {
+          if (!window.matchMedia('(pointer: fine)').matches) return;
+          event.preventDefault(); setRowMenu(ticket.id);
+        }}><td><small>{ticket.number}</small>
           <Button className="button quiet ticket-link" onPress={() => select(ticket.id)}>{ticket.title}</Button>
         </td><td>{ticket.outlet_name ?? ticket.department_name ?? '—'}</td><td>{ticket.reporter_name}</td><td>{ticket.category_name}</td>
           <td>{ticket.assignee_name ?? copy.belumDitugaskan}</td><td>{ticketAge(ticket.created_at)}</td>
-          <td><TicketIcon status={ticket.status} />{statusLabels[ticket.status]}</td>
-          <td><TicketIcon priority={ticket.priority} />P{ticket.priority}</td></tr>)}
+          <td><span className="label-icon" data-status={ticket.status}><TicketIcon status={ticket.status} />{statusLabels[ticket.status]}</span></td>
+          <td><span className="label-icon" data-priority={ticket.priority}><TicketIcon priority={ticket.priority} />P{ticket.priority}</span></td>
+          <td><MenuTrigger isOpen={rowMenu === ticket.id} onOpenChange={open => setRowMenu(open ? ticket.id : null)}>
+            <Button className="icon-button" aria-label={`${copy.aksiTiket} ${ticket.number}`}><Ellipsis {...icon} /></Button>
+            <Popover className="menu-popover"><Menu className="action-menu" onAction={key => {
+              if (key === 'open') select(ticket.id);
+              if (key === 'copy') void navigator.clipboard.writeText(new URL('/tickets/' + ticket.id, window.location.origin).href)
+                .catch(failure => setError(errorMessage(failure)));
+            }}><MenuItem id="open">{copy.bukaDetail}</MenuItem><MenuItem id="copy">{copy.salinTautan}</MenuItem></Menu></Popover>
+          </MenuTrigger></td></tr>)}
       </tbody></table>
     </div>}
     {next && <Button className="button" isDisabled={loading} onPress={() => void load(next)}>{copy.muatLagi}</Button>}
@@ -220,6 +242,10 @@ function ActionDialog({ ticket, viewer, action, approval, onClose, onDone }: {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [pinChange, setPinChange] = useState(false);
+  const [person, setPerson] = useState<string | null>(null);
+  const [supervisorIdentity, setSupervisorIdentity] = useState<string | null>(null);
+  const [priority, setPriority] = useState('1');
+  const selectedSo = supervisorIdentity ?? (people.some(item => item.id === viewer.crew_id) ? viewer.crew_id : people[0]?.id) ?? '';
   const choosePerson = action === 'assign' || action === 'reassign_approval';
   const actionLabel = action === 'reassign_approval' ? copy.alihkanApproval : taskLabels[action];
   useEffect(() => {
@@ -233,15 +259,16 @@ function ActionDialog({ ticket, viewer, action, approval, onClose, onDone }: {
     event.preventDefault(); setBusy(true); setError('');
     const data = new FormData(event.currentTarget);
     const reason = String(data.get('reason') || '').trim() || undefined;
+    const assigneeId = person ?? people[0]?.id;
     try {
-      if (action === 'assign') await api(`/tickets/${ticket.id}/assignments`, 'POST', { version: ticket.version, assigneeId: data.get('agent') });
-      else if (action === 'reassign_approval') await api(`/approvals/${approval!.id}/assignments`, 'POST', { assigneeId: data.get('agent'), reason });
-      else if (action === 'priority') await api(`/tickets/${ticket.id}/priority-overrides`, 'POST', { version: ticket.version, priority: Number(data.get('priority')), reason });
+      if (action === 'assign') await api(`/tickets/${ticket.id}/assignments`, 'POST', { version: ticket.version, assigneeId });
+      else if (action === 'reassign_approval') await api(`/approvals/${approval!.id}/assignments`, 'POST', { assigneeId, reason });
+      else if (action === 'priority') await api(`/tickets/${ticket.id}/priority-overrides`, 'POST', { version: ticket.version, priority: Number(priority), reason });
       else if (action === 'approve' || action === 'deny') await api(`/approvals/${approval!.id}/decisions`, 'POST',
         { version: ticket.version, decision: action === 'approve' ? 'approve' : 'reject', reason });
       else {
         const verification = so ? await api<{ verification?: string; pinChangeRequired?: boolean }>('/auth/outlet/verify-supervisor', 'POST', {
-          ticketId: ticket.id, version: ticket.version, action, identityId: data.get('identity'), pin: data.get('pin'),
+          ticketId: ticket.id, version: ticket.version, action, identityId: selectedSo, pin: data.get('pin'),
           newPin: data.get('newPin') || undefined,
         }) : undefined;
         if (verification?.pinChangeRequired) { setPinChange(true); return; }
@@ -253,28 +280,26 @@ function ActionDialog({ ticket, viewer, action, approval, onClose, onDone }: {
     } catch (error) { setError(errorMessage(error)); }
     finally { setBusy(false); }
   }
-  return <Modal isOpen onOpenChange={open => { if (!open) onClose(); }} isDismissable className="modal">
+  return <ModalMotion isOpen onOpenChange={open => { if (!open) onClose(); }} isDismissable className="modal">
     <Dialog className="panel dialog">
       <Heading slot="title">{actionLabel}</Heading>
       <form onSubmit={run}>
         {withReason.includes(action) && <label>{copy.alasan}<textarea name="reason" maxLength={2000} required /></label>}
         {action === 'resolve' && <label>{copy.solusi}<textarea name="solution" maxLength={2000} required /></label>}
-        {choosePerson && <label>{action === 'assign' ? copy.agentIt : copy.supervisorAreaBaru}<select name="agent" required>
-          {people.map(person => <option key={person.id} value={person.id}>{person.display_name}</option>)}
-        </select></label>}
-        {action === 'priority' && <label>{copy.prioritas}<select name="priority" defaultValue={ticket.priority}>
-          {[1, 2, 3, 4].map(value => <option key={value} value={value}>P{value}</option>)}
-        </select></label>}
-        {so && <><label>{copy.identitasSo}<select name="identity" defaultValue={viewer.crew_id ?? ''} required>
-          {people.map(person => <option key={person.id} value={person.id}>{person.display_name}</option>)}
-        </select></label><label>{copy.pinSo}<input name="pin" type="password" pattern="[0-9]{6,12}" inputMode="numeric" required /></label></>}
+        {choosePerson && <SearchPicker label={action === 'assign' ? copy.agentIt : copy.supervisorAreaBaru}
+          items={people.map(item => ({ id: item.id, name: item.display_name }))} value={person ?? people[0]?.id ?? ''} onChange={setPerson} required />}
+        {action === 'priority' && <ChoiceSelect label={copy.prioritas} value={priority} onChange={setPriority}
+          items={['1', '2', '3', '4'].map(id => ({ id, name: 'P' + id }))} />}
+        {so && <><ResponsiveSelect label={copy.identitasSo} required value={selectedSo} onChange={setSupervisorIdentity}
+          items={people.map(item => ({ id: item.id, name: item.display_name }))} />
+          <label>{copy.pinSo}<input name="pin" type="password" pattern="[0-9]{6,12}" inputMode="numeric" required /></label></>}
         {pinChange && <label>{copy.pinSoBaru}<input name="newPin" type="password" pattern="[0-9]{6,12}" inputMode="numeric" required /></label>}
         <ErrorLine message={error} />
         <div className="actions"><Button className="button" onPress={onClose}>{copy.kembali}</Button>
-          <Button className="button primary" type="submit" isDisabled={busy || ((so || choosePerson) && !people.length)}>{actionLabel}</Button></div>
+          <Button className="button primary" type="submit" isDisabled={busy || (so && !people.length) || (choosePerson && !(person ?? people[0]?.id))}>{actionLabel}</Button></div>
       </form>
     </Dialog>
-  </Modal>;
+  </ModalMotion>;
 }
 
 function workflowActions(ticket: TicketDetail, viewer: Viewer, approval?: Approval) {
@@ -348,6 +373,9 @@ function TicketView({ id, viewer, warning, onDone }: { id: string; viewer: Viewe
   const isMenu = ticket.kind === 'menu_open' || ticket.kind === 'menu_close';
   const canUpload = !['management', 'admin'].includes(viewer.role)
     && !['approval_pending', 'approval_rejected', 'needs_correction', 'rejected_it', 'cancelled', 'closed'].includes(ticket.status);
+  const availableActions = workflowActions(ticket, viewer, approval);
+  const mainActions = availableActions.filter(item => ['assign', 'start', 'resolve', 'continue', 'confirm', 'unresolved', 'approve', 'reopen'].includes(item));
+  const extraActions = availableActions.filter(item => !mainActions.includes(item));
   const f = ticket.form;
   const posSummary = isVoid || isMenu ? [
     isVoid ? copy.formatVoid : copy.formatMenu,
@@ -389,10 +417,16 @@ function TicketView({ id, viewer, warning, onDone }: { id: string; viewer: Viewe
         <Button className="button" isDisabled={uploading} type="submit">{uploading ? 'Mengunggah…' : copy.unggahFoto}</Button>
       </form></details>}
       <ErrorLine message={error} />
-      <div className="actions">{workflowActions(ticket, viewer, approval).map(item => <Button key={item} className="button"
+      <div className="actions ticket-actions">{mainActions.map((item, index) => <Button key={item} className={index === 0 ? 'button primary' : 'button'}
         onPress={() => setAction(item)}>{item === 'reassign_approval' ? copy.alihkanApproval : taskLabels[item]}</Button>)}
         {ticket.status === 'needs_correction' && ['outlet', 'sa'].includes(viewer.role)
           && <Button className="button primary" onPress={() => setEditing(true)}>{copy.perbaikiPengajuan}</Button>}
+        {extraActions.length > 0 && <MenuTrigger>
+          <Button className="icon-button" aria-label={copy.aksiTiket}><Ellipsis {...icon} /></Button>
+          <Popover className="menu-popover"><Menu className="action-menu" onAction={key => setAction(String(key))}>
+            {extraActions.map(item => <MenuItem id={item} key={item}>{item === 'reassign_approval' ? copy.alihkanApproval : taskLabels[item]}</MenuItem>)}
+          </Menu></Popover>
+        </MenuTrigger>}
       </div>
     </section>
     <section className="panel">
@@ -410,8 +444,8 @@ function TicketView({ id, viewer, warning, onDone }: { id: string; viewer: Viewe
         <Button className="button" type="submit">{copy.kirimKomentar}</Button>
       </form>}
     </section>
-    {action && <ActionDialog ticket={ticket} viewer={viewer} action={action} approval={approval} onClose={() => setAction('')}
-      onDone={() => { setAction(''); void load().catch(error => setError(errorMessage(error))); }} />}
+    <AnimatePresence>{action && <ActionDialog key={action} ticket={ticket} viewer={viewer} action={action} approval={approval} onClose={() => setAction('')}
+      onDone={() => { setAction(''); void load().catch(error => setError(errorMessage(error))); }} />}</AnimatePresence>
   </div>;
 }
 
@@ -422,10 +456,10 @@ function Queue({ select }: { select: (id: string) => void }) {
   return <section><h1>{copy.approvalPos}</h1><ErrorLine message={error} />
     {!items && !error && <p role="status">{copy.memuatApproval}</p>}
     {items?.length === 0 && <p className="panel">{copy.tidakAdaPengajuanYangMenungguApproval}</p>}
-    <ul className="ticket-list">{items?.map(item => <li key={item.id}><Button className="ticket-row" onPress={() => select(item.ticket_id)}>
+    <ul className="ticket-list">{items?.map(item => <ListItemMotion key={item.id}><Button className="ticket-row" onPress={() => select(item.ticket_id)}>
       <span><small>{item.number} · {item.outlet_name}</small><strong>{item.title}</strong><small>{copy.pelapor}: {item.reporter_name}</small></span>
-      <span className="chip">{copy.menungguApproval}</span>
-    </Button></li>)}</ul>
+      <span className="chip"><TicketIcon status="approval_pending" />{copy.menungguApproval}</span>
+    </Button></ListItemMotion>)}</ul>
   </section>;
 }
 
@@ -434,7 +468,7 @@ function Inbox({ select, refreshUnread }: { select: (id: string) => void; refres
   const [error, setError] = useState('');
   useEffect(() => { void api<NonNullable<typeof items>>('/notifications').then(setItems).catch(error => setError(errorMessage(error))); }, []);
   return <section><h1>{copy.notifikasi}</h1><ErrorLine message={error} />{items?.length === 0 && <p>{copy.belumAdaNotifikasi}</p>}
-    <ul className="ticket-list">{items?.map(item => <li key={item.id}>
+    <ul className="ticket-list">{items?.map(item => <ListItemMotion key={item.id}>
       <a href={item.href} className="ticket-row" onClick={event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
@@ -443,7 +477,7 @@ function Inbox({ select, refreshUnread }: { select: (id: string) => void; refres
       }}>
         {item.message}{!item.read_at && <span className="chip">{copy.baru}</span>}
       </a>
-    </li>)}</ul></section>;
+    </ListItemMotion>)}</ul></section>;
 }
 
 function readRoute() {
@@ -460,6 +494,21 @@ function Application() {
   const [dark, setDark] = useState(window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [error, setError] = useState('');
   const [unread, setUnread] = useState(0);
+  const [palette, setPalette] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState('');
+  const mobile = useMobile();
+  useDesktopScroll(Boolean(viewer));
+  const workQueue = viewer?.role === 'it_supervisor' || viewer?.role === 'agent';
+  const showPalette = workQueue && !mobile && window.matchMedia('(pointer: fine)').matches;
+  useEffect(() => {
+    if (!showPalette) return;
+    const shortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+      event.preventDefault(); setPaletteQuery(''); setPalette(open => !open);
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [showPalette]);
   async function who() {
     setViewer(await api<Viewer>('/me'));
     setPickIdentity(false);
@@ -480,6 +529,7 @@ function Application() {
     return () => window.clearInterval(timer);
   }, [viewer]);
   function navigate(page: string, id = '') {
+    setPalette(false);
     const href = page === 'detail' ? '/tickets/' + id : page === 'tickets' ? '/' : '/?halaman=' + page;
     if (window.location.pathname + window.location.search !== href) window.history.pushState(null, '', href);
     setRoute({ page, id });
@@ -492,30 +542,48 @@ function Application() {
     catch (error) { setError(errorMessage(error)); }
   }
   if (viewer === undefined) return <main className="signed-out"><p role="status">{copy.memuatAplikasi}</p></main>;
-  if (!viewer) return <Login onDone={who} />;
+  if (!viewer) return <ScreenMotion><Login onDone={who} /></ScreenMotion>;
   const identify = viewer.role === 'outlet' && (pickIdentity || !viewer.crew_id);
   const mustChangePin = viewer.pin_change_required && !identify;
   const canCreate = ['outlet', 'office', 'sa'].includes(viewer.role) && !identify;
-  const workQueue = viewer.role === 'it_supervisor' || viewer.role === 'agent';
-  const nav = [{ id: 'tickets', label: copy.tiket }, { id: 'inbox', label: copy.notifikasi },
-    ...(['sa', 'admin'].includes(viewer.role) ? [{ id: 'approval', label: copy.approval }] : []),
-    ...(viewer.role === 'admin' ? [{ id: 'admin', label: 'Admin' }] : [])];
+  const nav = [{ id: 'tickets', label: copy.tiket, glyph: ListTodo }, { id: 'inbox', label: copy.notifikasi, glyph: Bell },
+    ...(['sa', 'admin'].includes(viewer.role) ? [{ id: 'approval', label: copy.approval, glyph: ClipboardCheck }] : []),
+    ...(viewer.role === 'admin' ? [{ id: 'admin', label: 'Admin', glyph: Settings2 }] : [])];
+  const toggleTheme = () => { setDark(!dark); setTheme(!dark); };
   return <>
-    <header><div className="app-bar"><Button className="brand" onPress={() => navigate('tickets')}>{copy.orinsHelpdesk}</Button>
-      <div className="actions"><span className="viewer">{viewer.crew_name ?? viewer.display_name}</span>
-        <Button className="button quiet" onPress={() => { setDark(!dark); setTheme(!dark); }}>{dark ? copy.temaTerang : copy.temaGelap}</Button>
-        <Button className="button quiet" onPress={() => void logout()}>{copy.keluar}</Button>
+    <header><div className="app-bar"><Button className="brand" onPress={() => navigate('tickets')}><span className="brand-icon"><Headset {...icon} /></span>{copy.orinsHelpdesk}</Button>
+      <div className="header-actions">
+        {showPalette && <Button className="button command-trigger" onPress={() => { setPaletteQuery(''); setPalette(true); }}>
+          <Search {...icon} />{copy.cariPerintah}<kbd>Ctrl K</kbd>
+        </Button>}
+        {!mobile && <Button className="button quiet" onPress={toggleTheme}>{dark ? copy.temaTerang : copy.temaGelap}</Button>}
+        <MenuTrigger>
+          <Button className="account-trigger" aria-label={copy.akunSaya}><span className="account-avatar"><UserRound {...icon} /></span>
+            <span className="viewer">{viewer.crew_name ?? viewer.display_name}</span><ChevronDown {...icon} />
+          </Button>
+          <Popover className="menu-popover"><Menu className="action-menu" onAction={key => {
+            if (key === 'theme') toggleTheme();
+            if (key === 'identity') setPickIdentity(true);
+            if (key === 'credentials') navigate('credentials');
+            if (key === 'logout') void logout();
+          }}>
+            <MenuItem id="theme">{dark ? copy.temaTerang : copy.temaGelap}</MenuItem>
+            {viewer.role === 'outlet' && <MenuItem id="identity">{copy.gantiIdentitas}</MenuItem>}
+            {!identify && !mustChangePin && <MenuItem id="credentials">{copy.kredensial}</MenuItem>}
+            <MenuItem id="logout">{copy.keluar}</MenuItem>
+          </Menu></Popover>
+        </MenuTrigger>
       </div></div></header>
     <div className="shell">
       {!identify && !mustChangePin && <nav aria-label={copy.navigasiUtama}>
         {nav.map(item => <Button key={item.id} className="nav-button" aria-current={item.id === page ? 'page' : undefined}
           aria-label={item.id === 'inbox' ? unreadNotificationsLabel(unread) : undefined}
-          onPress={() => navigate(item.id)}>{item.label}{item.id === 'inbox' && unread > 0 && <span className="chip" aria-hidden="true">{unread}</span>}</Button>)}
-        <Button className="nav-button" onPress={() => navigate('credentials')}>{copy.kredensial}</Button>
-        {viewer.role === 'outlet' && <Button className="nav-button" onPress={() => setPickIdentity(true)}>{copy.gantiIdentitas}</Button>}
+          onPress={() => navigate(item.id)}><item.glyph {...icon} /><span>{item.label}</span>
+          {item.id === 'inbox' && unread > 0 && <span className="nav-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</Button>)}
       </nav>}
       <main>
         <ErrorLine message={error} />
+        <ScreenMotion key={identify ? 'identity' : mustChangePin ? 'pin' : page + id} reveal={!identify && !mustChangePin && page === 'tickets'}>
         <Suspense fallback={<p role="status">{copy.memuatFormulir}</p>}>{identify ? <Identify onDone={who} /> :
           mustChangePin || page === 'credentials' ? <Credentials viewer={viewer} onPinChanged={who}
             onPasswordChanged={() => { setUnread(0); setViewer(null); }} /> : <>
@@ -526,10 +594,20 @@ function Application() {
           {page === 'inbox' && <Inbox select={select} refreshUnread={refreshUnread} />}
           {page === 'admin' && <Admin />}
         </>}</Suspense>
+        </ScreenMotion>
       </main>
     </div>
-    {canCreate && !mustChangePin && page !== 'new' && <Button className="button primary fab" onPress={() => navigate('new')}>{copy.buatTiket}</Button>}
+    {canCreate && !mustChangePin && page !== 'new' && <Button className="button primary fab" onPress={() => navigate('new')}><Plus {...icon} />{copy.buatTiket}</Button>}
+    <AnimatePresence>{showPalette && palette && <ModalMotion key="palette" isOpen onOpenChange={setPalette} isDismissable className="modal command-modal">
+      <Dialog className="panel dialog"><Heading slot="title">{copy.pintasanIt}</Heading>
+        <TicketSearch value={paletteQuery} setValue={setPaletteQuery} select={select} autoFocus />
+        <div className="command-pages">{[{ id: 'tickets', label: copy.antreanIt }, { id: 'inbox', label: copy.notifikasi },
+          { id: 'credentials', label: copy.kredensial }].map(item => <Button key={item.id} className="button quiet" onPress={() => navigate(item.id)}>
+          {item.label}<ArrowRight {...icon} />
+        </Button>)}</div>
+      </Dialog>
+    </ModalMotion>}</AnimatePresence>
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><I18nProvider locale="id-ID"><Application /></I18nProvider></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><I18nProvider locale="id-ID"><AppMotion><Application /></AppMotion></I18nProvider></StrictMode>);

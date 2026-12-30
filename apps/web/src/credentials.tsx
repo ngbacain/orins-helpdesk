@@ -1,6 +1,6 @@
 import { copy } from './i18n/id.js';
 import { useState, type FormEvent } from 'react';
-import { Button } from 'react-aria-components';
+import { ButtonMotion as Button } from './animation.js';
 import { api, errorMessage, type Viewer } from './api.js';
 
 export function Credentials({ viewer, onPasswordChanged, onPinChanged }: {

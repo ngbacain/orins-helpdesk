@@ -1,7 +1,8 @@
 import { copy } from './i18n/id.js';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Button } from 'react-aria-components';
+import { ButtonMotion as Button } from './animation.js';
 import { api, errorMessage } from './api.js';
+import { ChipPicker, ResponsiveSelect, SearchPicker } from './ui.js';
 
 type RecordData = Record<string, unknown>;
 type Option = { value: string; label: string };
@@ -107,6 +108,10 @@ export function Admin() {
   }
 
   const fields = schema.fields.filter(field => !field.forRoles || field.forRoles.includes(String(input.role)));
+  const soOutlets = resource === 'outlet-roles' && input.role === 'so'
+    ? rows.flatMap((row, index) => row.identity_id === input.identityId && row.role === 'so'
+      ? [{ index, name: choices.outlets?.find(item => item.value === row.outlet_id)?.label ?? String(row.outlet_id) }] : [])
+    : [];
   const set = (key: string, value: unknown) => setInput(previous => ({ ...previous, [key]: value }));
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaved(false); setError(''); setBusy(true);
@@ -128,32 +133,37 @@ export function Admin() {
   }
 
   return <section className="panel form-panel"><h1>{copy.konfigurasiAdmin}</h1>
-    <label>{copy.jenisKonfigurasi}<select value={resource} onChange={event => {
-      const type = event.target.value;
-      setResource(type); setRows([]); setSelected(''); setSaved(false); setError(''); setExtras([]);
-      setInput(rowValues(undefined, resources[type]!.fields));
-    }}>{Object.entries(resources).map(([key, config]) => <option key={key} value={key}>{config.label}</option>)}</select></label>
-    {!resource.endsWith('-policy') && <label>{copy.dataTersimpan}<select value={selected} onChange={event => select(event.target.value)}>
-      <option value="">{copy.tambahData}</option>
-      {rows.map((row, index) => <option value={index} key={index}>{String(row.name ?? row.display_name ?? row.id ??
-        [row.area_id, row.outlet_id, row.identity_id, row.category_id].filter(Boolean).join(' · '))}</option>)}
-    </select></label>}
+    <ResponsiveSelect label={copy.jenisKonfigurasi} value={resource} items={Object.entries(resources).map(([id, config]) => ({ id, name: config.label }))}
+      onChange={type => {
+        if (!type) return;
+        setResource(type); setRows([]); setSelected(''); setSaved(false); setError(''); setExtras([]);
+        setInput(rowValues(undefined, resources[type]!.fields));
+      }} />
+    {!resource.endsWith('-policy') && <ResponsiveSelect label={copy.dataTersimpan} value={selected} onChange={select}
+      items={[{ id: '', name: copy.tambahData }, ...rows.map((row, index) => ({ id: String(index),
+        name: String(row.name ?? row.display_name ?? row.id ?? [row.area_id, row.outlet_id, row.identity_id, row.category_id].filter(Boolean).join(' · ')),
+      }))]} />}
     <form onSubmit={save}><fieldset disabled={busy}>
       {fields.map(field => {
         const opts = typeof field.choices === 'string' ? (choices[field.choices] ?? []) : (field.choices ?? []);
         const value = input[field.key];
         if (field.type === 'checkbox') return <label className="check" key={field.key}><input type="checkbox" checked={Boolean(value)}
           onChange={event => set(field.key, event.target.checked)} />{field.label}</label>;
-        if (field.type === 'select' || field.type === 'multi') return <label key={field.key}>{field.label}
-          <select multiple={field.type === 'multi'} value={field.type === 'multi' ? value as string[] : String(value ?? '')}
-            required={!field.optional} onChange={event => set(field.key, field.type === 'multi'
-              ? Array.from(event.target.selectedOptions, option => option.value) : event.target.value)}>
-            {field.type === 'select' && <option value="">{field.optional ? copy.tidakDipilih : 'Pilih'}</option>}
-            {opts.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select></label>;
+        if (field.type === 'multi') return <ChipPicker key={field.key} label={field.label} value={value as string[]}
+          items={opts.map(option => ({ id: option.value, name: option.label }))} onChange={items => set(field.key, items)} />;
+        if (field.type === 'select' && ['outlets', 'supervisors'].includes(String(field.choices))) return <SearchPicker key={field.key}
+          label={field.label} value={String(value ?? '')} required={!field.optional}
+          items={opts.map(option => ({ id: option.value, name: option.label }))} onChange={item => set(field.key, item)} />;
+        if (field.type === 'select') return <ResponsiveSelect key={field.key} label={field.label} value={String(value ?? '')} required={!field.optional}
+          onChange={item => set(field.key, item)} items={[{ id: '', name: field.optional ? copy.tidakDipilih : copy.pilihOpsi },
+            ...opts.map(item => ({ id: item.value, name: item.label }))]} />;
         return <label key={field.key}>{field.label}<input type={field.type ?? 'text'} value={String(value ?? '')} required={!field.optional}
           autoComplete={field.type === 'password' ? 'new-password' : undefined} onChange={event => set(field.key, event.target.value)} /></label>;
       })}
+      {soOutlets.length > 0 && <fieldset><legend>{copy.cakupanOutletSo}</legend>
+        <ul className="selected-chips">{soOutlets.map(item => <li key={item.index}><Button className="filter-chip"
+          aria-pressed={selected === String(item.index)} onPress={() => select(String(item.index))}>{item.name}</Button></li>)}</ul>
+      </fieldset>}
       {resource === 'categories' && <fieldset><legend>{copy.fieldTambahan}</legend>
         {extras.map((item, index) => <fieldset key={index}><legend>{copy.field} {index + 1}</legend>
           <label>{copy.kodeField}<input value={item.key} required pattern="[a-z][a-z0-9_]{0,39}"
