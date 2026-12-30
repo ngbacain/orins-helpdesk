@@ -2,6 +2,8 @@
 
 Setiap fase ditinjau secara terpisah. Implementasi dimulai setelah hasil Discovery disetujui. [Rancangan FASE 0](docs/DISCOVERY.md) dan [keputusan terbuka](docs/OPEN_QUESTIONS.md) menjadi acuan perubahan cakupan.
 
+Implementasi FASE 2 dimulai setelah pemilik proyek menyetujui rencana fase ini.
+
 ## Pilihan teknologi
 
 | Komponen | Pilihan dan alasan |
@@ -16,10 +18,10 @@ Setiap fase ditinjau secara terpisah. Implementasi dimulai setelah hasil Discove
 |---|---|---|
 | 0 · Discovery | Temuan repo, rancangan arsitektur dan data, kontrak endpoint, matriks role, sitemap, wireframe, risiko, pertanyaan, dan definisi KPI | Tinjau cakupan terhadap prompt dan periksa konsistensi rancangan |
 | 1 · MVP | Login outlet dan akun individual office yang disiapkan admin, PIN crew dan SO, master outlet/departemen, kategori IT Office, departemen otomatis, tiket pribadi office, Void/Buka/Tutup Menu, approval SA dan pengganti, routing IT, lampiran privat, draf online, idempotency, komentar, assignment, in-app dan email | E2E crew → SA → IT → SO. E2E office → IT → Selesai → Masalah belum beres → Diproses → Selesai → konfirmasi. Uji penolakan akses tiket dan bukti terhadap karyawan lain, transisi, aturan bukti Void, kondisi khusus GoFood/GrabFood, duplikat, konkurensi, audit, dan approval yang macet. |
-| 2 · SLA | Kalender, hari libur, jeda/eskalasi SLA IT, aturan otomasi, duplikat umum, tiket induk-anak, dashboard dasar, PWA dengan draft dan bukti offline | Uji kalender, pause/resume, retry job, p95 pada 100.000 tiket, dan sinkronisasi offline menggunakan idempotency FASE 1. |
-| 3 · Operasional | Katalog, approval, aset dan QR, preventive maintenance, vendor dan kontrak | Uji tingkatan approval dan ambang biaya, akses aset lintas outlet, satu tiket per jadwal PM, serta identitas pada alur QR |
+| 2 · SLA | Kalender, hari libur, jeda/eskalasi SLA IT, aturan otomasi, duplikat umum, tiket induk-anak, subtugas dan worklog, penggabungan tiket, pembuatan tiket atas nama pelapor, dashboard dasar, PWA dengan draft dan bukti offline | Uji kalender, pause/resume, retry job, p95 pada 100.000 tiket, dan sinkronisasi offline menggunakan idempotency FASE 1. Uji akses dan audit subtugas, worklog, penggabungan, serta pencatatan pelapor dan aktor saat tiket dibuat atas nama pelapor. |
+| 3 · Operasional | Katalog, approval, aset dan QR, impor aset dari CSV, preventive maintenance, vendor dan kontrak | Uji tingkatan approval dan ambang biaya, akses aset lintas outlet, validasi data dan pelaporan baris gagal saat impor CSV, satu tiket per jadwal PM, serta identitas pada alur QR |
 | 4 · Insight | Knowledge base, dashboard dan laporan lengkap, ekspor CSV/XLSX/PDF, rating | Validasi rumus KPI dengan data acuan, pembatasan ekspor berdasarkan cakupan, rating dan agregasi |
-| 5 · ITSM lanjut | Problem, Change, WhatsApp Business API resmi, webhook monitoring | Uji relasi insiden, approval/jadwal/rollback Change, retry notifikasi, serta autentikasi dan deduplikasi webhook |
+| 5 · ITSM lanjut | Problem, Change, pembuatan tiket dari email masuk, WhatsApp Business API resmi, webhook monitoring | Uji relasi insiden, approval/jadwal/rollback Change, pembuatan tiket dan deduplikasi email masuk, retry notifikasi, serta autentikasi dan deduplikasi webhook |
 
 **Approval transaksi POS masuk FASE 1.** Void Takeaway/Delivery dan Buka/Tutup Menu perlu approval Supervisor Area (SA). GoFood dan GrabFood yang memenuhi kondisi khusus serta ShopeeFood langsung ke tim IT yang dikonfigurasi admin. Pengajuan oleh SA untuk outlet di areanya juga langsung ke IT. Uji penolakan approval dengan alasan, penolakan final oleh IT, serta approval ulang berdasarkan jenis transaksi dan identitas pengirim revisi. Approval katalog dan biaya masuk FASE 3.
 
