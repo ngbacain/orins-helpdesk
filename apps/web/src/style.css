@@ -373,6 +373,7 @@ kbd { border: 1px solid var(--outline-variant); background: var(--raised); color
   :root { --space-4: 1rem; }
   .shell { display: block; }
   .app-bar { min-block-size: 3.75rem; }
+  .app-bar .command-trigger, .app-bar .desktop-theme-toggle { display: none; }
   .brand { padding-inline: 0; font-size: 1.05rem; }
   .brand-icon, .account-avatar { inline-size: 2rem; block-size: 2rem; }
   .account-trigger { padding-inline: .25rem; }

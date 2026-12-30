@@ -8,6 +8,10 @@ import { ButtonMotion as Button, SheetMotion } from './animation.js';
 export const icon = { size: 20, strokeWidth: 1.75, 'aria-hidden': true } as const;
 export type Choice = { id: string; name: string };
 
+export function ErrorLine({ message }: { message: string }) {
+  return message ? <p className="error" role="alert">{message}</p> : null;
+}
+
 export function useMobile() {
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 599px)').matches);
   useEffect(() => {

@@ -1,20 +1,20 @@
 import { channelLabels, copy, exceptionLabels, menuScopeLabels, statusLabels, unreadNotificationsLabel, voidKindLabels } from './i18n/id.js';
-import { lazy, StrictMode, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Dialog, Heading, I18nProvider, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { ArrowRight, Bell, ChevronDown, CircleAlert, CircleCheck, CirclePause, CircleX, ClipboardCheck, Columns3,
-  Ellipsis, Headset, List, ListTodo, Minus, Plus, Search, Settings2, UserRound } from 'lucide-react';
+import { ArrowRight, Bell, ChevronDown, ClipboardCheck, Ellipsis, Headset, ListTodo, Plus, Search, Settings2, UserRound } from 'lucide-react';
 import { argbFromHex, hexFromArgb, themeFromSourceColor } from '@material/material-color-utilities';
-import { statuses } from '../../../packages/ticket-values.js';
-import { api, errorMessage, jakarta, type Approval, type Identity, type Ticket, type TicketDetail, type Viewer } from './api.js';
+import { api, errorMessage, jakarta, type Approval, type Identity, type TicketDetail, type Viewer } from './api.js';
 import { compress } from './evidence.js';
-import { Admin } from './admin.js';
 import { Credentials } from './credentials.js';
-import { ChoiceSelect, ResponsiveSelect, SearchPicker, Segmented, TicketSearch, icon, useMobile } from './ui.js';
+import { TicketIcon, TicketState } from './ticket-status.js';
+import { ChoiceSelect, ErrorLine, ResponsiveSelect, SearchPicker, TicketSearch, icon, useMobile } from './ui.js';
 import { AnimatePresence, AppMotion, ButtonMotion as Button, ListItemMotion, ModalMotion, ScreenMotion, useDesktopScroll } from './animation.js';
 import './style.css';
 
 const TicketForm = lazy(() => import('./ticket-form.js').then(module => ({ default: module.TicketForm })));
+const TicketList = lazy(() => import('./ticket-list.js').then(module => ({ default: module.TicketList })));
+const Admin = lazy(() => import('./admin.js').then(module => ({ default: module.Admin })));
 
 const colors = [themeFromSourceColor(argbFromHex('#5B338A')), themeFromSourceColor(argbFromHex('#FFCE00')),
   themeFromSourceColor(argbFromHex('#FF009C'))];
@@ -36,10 +36,6 @@ function setTheme(dark: boolean) {
   for (const [name, value] of Object.entries(neutral)) document.documentElement.style.setProperty('--' + name, value);
 }
 setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches);
-
-function ErrorLine({ message }: { message: string }) {
-  return message ? <p className="error" role="alert">{message}</p> : null;
-}
 
 function Login({ onDone }: { onDone: () => Promise<void> }) {
   const [error, setError] = useState('');
@@ -90,134 +86,6 @@ function Identify({ onDone }: { onDone: () => Promise<void> }) {
     <ErrorLine message={error} />
     <Button className="button primary" type="submit" isDisabled={!identities.length || busy}>{copy.lanjutkan}</Button>
   </form></section>;
-}
-
-function TicketIcon({ priority, status }: { priority?: number; status?: Ticket['status'] }) {
-  const Symbol = priority ? (priority <= 2 ? CircleAlert : Minus) :
-    ['closed', 'resolved'].includes(status ?? '') ? CircleCheck :
-      ['approval_rejected','rejected_it','cancelled'].includes(status ?? '') ? CircleX :
-        status?.startsWith('waiting') || status === 'approval_pending' ? CirclePause : ArrowRight;
-  return <Symbol {...icon} className="ticket-icon" />;
-}
-
-function TicketState({ ticket }: { ticket: Pick<Ticket, 'status' | 'priority'> }) {
-  return <span className="chip" data-testid="ticket-state">
-    <TicketIcon priority={ticket.priority} />P{ticket.priority} · <TicketIcon status={ticket.status} />{statusLabels[ticket.status]}
-  </span>;
-}
-
-function TicketList({ select, title, workQueue }: { select: (id: string) => void; title: string; workQueue: boolean }) {
-  const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [status, setStatus] = useState('');
-  const [next, setNext] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [layout, setLayout] = useState<'table' | 'kanban'>('table');
-  const [lifecycle, setLifecycle] = useState<'all' | 'active' | 'done'>('all');
-  const [order, setOrder] = useState('newest');
-  const [search, setSearch] = useState('');
-  const [appliedSearch, setAppliedSearch] = useState('');
-  const [outlet, setOutlet] = useState('');
-  const [assignment, setAssignment] = useState('');
-  const [outlets, setOutlets] = useState<{ id: string; name: string }[]>([]);
-  const [rowMenu, setRowMenu] = useState<string | null>(null);
-  const querySequence = useRef(0);
-  const isDone = (state: string) => ['resolved', 'closed', 'cancelled', 'approval_rejected', 'rejected_it'].includes(state);
-  const shownTickets = (order === 'oldest' ? [...tickets].reverse() : tickets)
-    .filter(ticket => lifecycle === 'all' || isDone(ticket.status) === (lifecycle === 'done'));
-  async function load(before?: string) {
-    const sequence = ++querySequence.current;
-    setLoading(true); setError('');
-    try {
-      const query = new URLSearchParams();
-      if (status) query.set('status', status);
-      if (appliedSearch) query.set('q', appliedSearch);
-      if (outlet) query.set('outletId', outlet);
-      if (assignment) query.set('assignment', assignment);
-      if (before) query.set('before', before);
-      const result = await api<{ items: Ticket[]; next: string | null }>('/tickets?' + query.toString());
-      if (sequence !== querySequence.current) return;
-      setTickets(current => before ? [...current, ...result.items] : result.items);
-      setNext(result.next);
-    } catch (error) { if (sequence === querySequence.current) setError(errorMessage(error)); }
-    finally { if (sequence === querySequence.current) setLoading(false); }
-  }
-  useEffect(() => { void load(); }, [status, appliedSearch, outlet, assignment]);
-  useEffect(() => {
-    if (workQueue) void api<typeof outlets>('/outlets').then(setOutlets).catch(error => setError(errorMessage(error)));
-  }, [workQueue]);
-  const ticketList = (items: Ticket[]) => <ul className="ticket-list">
-    {items.map(ticket => <ListItemMotion key={ticket.id}><Button className="ticket-row" onPress={() => select(ticket.id)}>
-      <span><small>{ticket.number} · {jakarta.format(new Date(ticket.created_at))}</small><strong>{ticket.title}</strong>
-        {workQueue && <small>{copy.pelapor}: {ticket.reporter_name}</small>}
-      </span>
-      <TicketState ticket={ticket} />
-    </Button></ListItemMotion>)}
-  </ul>;
-  const lanes = statuses.map(state => ({ state, tickets: shownTickets.filter(ticket => ticket.status === state) }))
-    .filter(lane => lane.tickets.length > 0);
-  return <section>
-    <div className="section-title"><h1 data-home-reveal="">{title}</h1>
-      <ChoiceSelect label={copy.status} value={status || 'all'} onChange={value => { setStatus(value === 'all' ? '' : value); setLifecycle('all'); }}
-        items={[{ id: 'all', name: copy.semuaStatus }, ...statuses.map(id => ({ id, name: statusLabels[id] }))]} />
-    </div>
-    {workQueue && <form className="queue-filters" onSubmit={event => { event.preventDefault(); setAppliedSearch(search.trim()); }}>
-      <TicketSearch value={search} setValue={value => { setSearch(value); if (!value) setAppliedSearch(''); }} select={select} />
-      <Button className="button" type="submit">{copy.cari}</Button>
-      <SearchPicker label={copy.outlet} items={[{ id: 'all', name: copy.semuaOutlet }, ...outlets]} value={outlet || 'all'}
-        onChange={value => setOutlet(value === 'all' ? '' : value)} />
-      <ChoiceSelect label={copy.penugasan} value={assignment || 'all'} onChange={value => setAssignment(value === 'all' ? '' : value)}
-        items={[{ id: 'all', name: copy.semuaTiket }, { id: 'mine', name: copy.tiketSaya }, { id: 'unassigned', name: copy.belumDitugaskan }]} />
-      <ChoiceSelect label={copy.urutan} value={order} onChange={setOrder}
-        items={[{ id: 'newest', name: copy.terbaru }, { id: 'oldest', name: copy.terlama }]} />
-    </form>}
-    <div className="queue-toolbar">
-      <Segmented label={copy.filterSiklusTiket} value={lifecycle} choices={[{ value: 'all', label: copy.semuaTiket },
-        { value: 'active', label: copy.aktif }, { value: 'done', label: copy.selesai }]}
-        onChange={value => { setLifecycle(value); setStatus(''); }} />
-      {workQueue && <Segmented label={copy.tampilanAntrean} value={layout}
-        choices={[{ value: 'table', label: copy.tabel, glyph: <List {...icon} /> }, { value: 'kanban', label: copy.kanban, glyph: <Columns3 {...icon} /> }]}
-        onChange={setLayout} />}
-    </div>
-    <ErrorLine message={error} />
-    {loading && <p role="status">{copy.memuatTiket}</p>}
-    {!loading && !error && !shownTickets.length && <p className="panel empty-state">{copy.belumAdaTiketPadaDaftarIni}</p>}
-    {!workQueue && ticketList(shownTickets)}
-    {workQueue && layout === 'kanban' && lanes.length > 0 && <div className="kanban" aria-label={copy.kanbanStatusTiket}>
-      {lanes.map(lane => <section className="panel" key={lane.state}><h2>{statusLabels[lane.state]}</h2>{ticketList(lane.tickets)}</section>)}
-    </div>}
-    {workQueue && layout === 'table' && shownTickets.length > 0 && <div className="table-wrap" tabIndex={0} role="region" aria-label={copy.daftarAntreanIt}>
-      <table><caption className="sr-only">{copy.daftarAntreanIt}</caption><thead><tr><th scope="col">{copy.tiket}</th><th scope="col">{copy.outletDepartemen}</th>
-        <th scope="col">{copy.pelapor}</th><th scope="col">{copy.kategori}</th><th scope="col">{copy.petugas}</th>
-        <th scope="col">{copy.umur}</th><th scope="col">{copy.status}</th>
-        <th scope="col">{copy.prioritas}</th><th scope="col"><span className="sr-only">{copy.aksiTiket}</span></th></tr></thead><tbody>
-        {shownTickets.map(ticket => <tr key={ticket.id} onContextMenu={event => {
-          if (!window.matchMedia('(pointer: fine)').matches) return;
-          event.preventDefault(); setRowMenu(ticket.id);
-        }}><td><small>{ticket.number}</small>
-          <Button className="button quiet ticket-link" onPress={() => select(ticket.id)}>{ticket.title}</Button>
-        </td><td>{ticket.outlet_name ?? ticket.department_name ?? '—'}</td><td>{ticket.reporter_name}</td><td>{ticket.category_name}</td>
-          <td>{ticket.assignee_name ?? copy.belumDitugaskan}</td><td>{ticketAge(ticket.created_at)}</td>
-          <td><span className="label-icon" data-status={ticket.status}><TicketIcon status={ticket.status} />{statusLabels[ticket.status]}</span></td>
-          <td><span className="label-icon" data-priority={ticket.priority}><TicketIcon priority={ticket.priority} />P{ticket.priority}</span></td>
-          <td><MenuTrigger isOpen={rowMenu === ticket.id} onOpenChange={open => setRowMenu(open ? ticket.id : null)}>
-            <Button className="icon-button" aria-label={`${copy.aksiTiket} ${ticket.number}`}><Ellipsis {...icon} /></Button>
-            <Popover className="menu-popover"><Menu className="action-menu" onAction={key => {
-              if (key === 'open') select(ticket.id);
-              if (key === 'copy') void navigator.clipboard.writeText(new URL('/tickets/' + ticket.id, window.location.origin).href)
-                .catch(failure => setError(errorMessage(failure)));
-            }}><MenuItem id="open">{copy.bukaDetail}</MenuItem><MenuItem id="copy">{copy.salinTautan}</MenuItem></Menu></Popover>
-          </MenuTrigger></td></tr>)}
-      </tbody></table>
-    </div>}
-    {next && <Button className="button" isDisabled={loading} onPress={() => void load(next)}>{copy.muatLagi}</Button>}
-  </section>;
-}
-
-function ticketAge(created: string) {
-  const minutes = Math.max(0, Math.floor((Date.now() - new Date(created).valueOf()) / 60000));
-  const [unit, divisor] = minutes >= 1440 ? ['day', 1440] : minutes >= 60 ? ['hour', 60] : ['minute', 1];
-  return new Intl.NumberFormat('id-ID', { style: 'unit', unit, unitDisplay: 'long' }).format(Math.floor(minutes / Number(divisor)));
 }
 
 const taskLabels: Record<string, string> = {
@@ -377,6 +245,7 @@ function TicketView({ id, viewer, warning, onDone }: { id: string; viewer: Viewe
   const mainActions = availableActions.filter(item => ['assign', 'start', 'resolve', 'continue', 'confirm', 'unresolved', 'approve', 'reopen'].includes(item));
   const extraActions = availableActions.filter(item => !mainActions.includes(item));
   const f = ticket.form;
+  const replacementNo = String(f.replacementNo ?? '').trim();
   const posSummary = isVoid || isMenu ? [
     isVoid ? copy.formatVoid : copy.formatMenu,
     isVoid ? `${copy.jenisVoid}: ${voidKindLabels[f.voidKind as keyof typeof voidKindLabels] ?? ''}`
@@ -385,8 +254,9 @@ function TicketView({ id, viewer, warning, onDone }: { id: string; viewer: Viewe
     `${copy.waktuKejadian}: ${f.happenedAt ? jakarta.format(new Date(String(f.happenedAt))) : ''} ${copy.zonaWaktuWib}`,
     `${copy.jenisTransaksi}: ${isVoid ? channelLabels[f.channel as keyof typeof channelLabels] ?? '' : menuScopeLabels[f.menuScope as keyof typeof menuScopeLabels] ?? ''}`,
     ...(f.exception ? [`${copy.kondisiKhusus}: ${exceptionLabels[f.exception as keyof typeof exceptionLabels]} ${String(f.exceptionDetail ?? '')}`] : []),
-    `${copy.detailMasalah}: ${ticket.description}`, ...(isVoid ? [`${copy.nomorVoidRingkasan}: ${String(f.voidNo ?? '')}`,
-      `${copy.nomorPenggantiRingkasan}: ${String(f.replacementNo ?? '')}`] : []),
+    `${copy.detailMasalah}: ${ticket.description}`,
+    ...(isVoid ? [`${copy.nomorVoidRingkasan}: ${String(f.voidNo ?? '')}`] : []),
+    ...(isVoid && replacementNo ? [`${copy.nomorPenggantiRingkasan}: ${replacementNo}`] : []),
   ].join('\n') : '';
   return <div className="detail-grid">
     <section className="panel">
@@ -556,7 +426,7 @@ function Application() {
         {showPalette && <Button className="button command-trigger" onPress={() => { setPaletteQuery(''); setPalette(true); }}>
           <Search {...icon} />{copy.cariPerintah}<kbd>Ctrl K</kbd>
         </Button>}
-        {!mobile && <Button className="button quiet" onPress={toggleTheme}>{dark ? copy.temaTerang : copy.temaGelap}</Button>}
+        {!mobile && <Button className="button quiet desktop-theme-toggle" onPress={toggleTheme}>{dark ? copy.temaTerang : copy.temaGelap}</Button>}
         <MenuTrigger>
           <Button className="account-trigger" aria-label={copy.akunSaya}><span className="account-avatar"><UserRound {...icon} /></span>
             <span className="viewer">{viewer.crew_name ?? viewer.display_name}</span><ChevronDown {...icon} />
@@ -583,8 +453,8 @@ function Application() {
       </nav>}
       <main>
         <ErrorLine message={error} />
-        <ScreenMotion key={identify ? 'identity' : mustChangePin ? 'pin' : page + id} reveal={!identify && !mustChangePin && page === 'tickets'}>
-        <Suspense fallback={<p role="status">{copy.memuatFormulir}</p>}>{identify ? <Identify onDone={who} /> :
+        <ScreenMotion key={identify ? 'identity' : mustChangePin ? 'pin' : page + id}>
+        <Suspense fallback={<p role="status">{page === 'tickets' ? copy.memuatTiket : copy.memuatFormulir}</p>}>{identify ? <Identify onDone={who} /> :
           mustChangePin || page === 'credentials' ? <Credentials viewer={viewer} onPinChanged={who}
             onPasswordChanged={() => { setUnread(0); setViewer(null); }} /> : <>
           {page === 'tickets' && <TicketList select={select} workQueue={workQueue} title={workQueue ? copy.antreanIt : copy.tiket} />}

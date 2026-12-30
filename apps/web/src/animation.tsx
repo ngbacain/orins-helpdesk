@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { AnimatePresence, LazyMotion, m, MotionConfig, type MotionProps } from 'motion/react';
 import { Button, Modal, type ButtonProps, type ModalOverlayProps } from 'react-aria-components';
 
@@ -52,14 +52,17 @@ export function ButtonMotion(props: AriaProps<ButtonProps>) {
   return <PressButton {...props} data-motion-button="" whileTap={{ scale: 0.975 }} transition={{ duration: .15, ease }} />;
 }
 
-export function ScreenMotion({ children, reveal = false }: { children: ReactNode; reveal?: boolean }) {
+export function ScreenMotion({ children }: { children: ReactNode }) {
   const reduced = useContext(MotionPreference);
-  const scope = useRef<HTMLDivElement>(null);
-  return <m.div ref={scope} data-motion-screen="" initial={reduced ? false : { opacity: .95, y: 4 }}
+  return <m.div data-motion-screen="" initial={reduced ? false : { opacity: .95, y: 4 }}
     animate={{ opacity: 1, y: 0 }} transition={{ duration: reduced ? 0 : .19, ease }}>
     {children}
-    {reveal && !reduced && <Suspense fallback={null}><HomeReveal scope={scope} /></Suspense>}
   </m.div>;
+}
+
+export function RevealOnHome({ scope }: { scope: RefObject<HTMLElement | null> }) {
+  const reduced = useContext(MotionPreference);
+  return reduced ? null : <Suspense fallback={null}><HomeReveal scope={scope} /></Suspense>;
 }
 
 export function ListItemMotion({ children }: { children: ReactNode }) {

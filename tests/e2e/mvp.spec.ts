@@ -91,9 +91,15 @@ test('B1 tautan detail bertahan saat refresh dan kembali ke antrean dengan Back'
 test('B2 admin mengatur master melalui field dan dropdown', async ({ browser }) => {
   const page = await browser.newPage({ baseURL: fixture.url });
   try {
+    const adminChunks: string[] = [];
+    page.on('request', request => {
+      if (/\/assets\/admin-.*\.js$/.test(request.url())) adminChunks.push(request.url());
+    });
     await login(page, 'admin');
+    expect(adminChunks).toHaveLength(0);
     await page.getByRole('button', { name: 'Admin', exact: true }).click();
     await page.getByRole('combobox', { name: 'Jenis konfigurasi' }).selectOption('outlets');
+    expect(adminChunks).toHaveLength(1);
     await expect(page.getByRole('combobox', { name: 'Area', exact: true })).toBeVisible();
     await page.getByRole('textbox', { name: 'Kode', exact: true }).fill('contoh-outlet-e2e');
     await page.getByRole('textbox', { name: 'Nama', exact: true }).fill('CONTOH Outlet Form');
@@ -182,6 +188,42 @@ test('combobox outlet mencari 225 opsi dan terbuka sebagai bottom sheet di HP', 
   } finally { await page.close(); }
 });
 
+test('antrean IT tetap selebar 360 px sebelum React menerima perubahan breakpoint', async ({ browser }) => {
+  const page = await browser.newPage({ baseURL: fixture.url, viewport: { width: 1440, height: 900 } });
+  try {
+    const queueChunks: string[] = [];
+    page.on('request', request => {
+      if (/\/assets\/ticket-list-.*\.js$/.test(request.url())) queueChunks.push(request.url());
+    });
+    await page.addInitScript(() => {
+      const matchMedia = window.matchMedia.bind(window);
+      window.matchMedia = query => {
+        const media = matchMedia(query);
+        // Model the frame where CSS has resized and the component has not re-rendered.
+        if (query === '(max-width: 599px)') media.addEventListener = () => {};
+        return media;
+      };
+    });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Masuk', exact: true })).toBeVisible();
+    expect(queueChunks).toHaveLength(0);
+    await login(page, 'it-supervisor');
+    await expect(page.getByRole('heading', { name: 'Antrean IT', exact: true })).toBeVisible();
+    expect(queueChunks).toHaveLength(1);
+    await expect(page.getByRole('button', { name: /Cari tiket atau buka halaman/ })).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 800 });
+    const layout = await page.evaluate(() => ({
+      width: document.documentElement.scrollWidth,
+      headerControls: [...document.querySelectorAll('header button')].flatMap(button => {
+        const right = button.getBoundingClientRect().right;
+        return right > window.innerWidth ? [{ name: button.textContent, right: Math.round(right) }] : [];
+      }),
+    }));
+    expect(layout.width, JSON.stringify(layout.headerControls)).toBeLessThanOrEqual(360);
+    await expect(page.getByRole('button', { name: 'Akun saya' })).toBeVisible();
+  } finally { await page.close(); }
+});
+
 test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmasi', async ({ browser }, info) => {
   test.setTimeout(120000);
   const outletContext = await browser.newContext({ baseURL: fixture.url, viewport: { width: 360, height: 800 }, colorScheme: 'light' });
@@ -221,6 +263,7 @@ test('crew mengajukan Void, SA menyetujui, IT menyelesaikan, dan SO mengonfirmas
     await expect(crew.getByRole('heading', { name: 'Void Transaksi · SM90001' })).toBeVisible();
     await expect(crew.getByText('P2 · Menunggu Approval', { exact: true })).toBeVisible();
     await expect(crew.getByText(/Nama Outlet: CONTOH Outlet A/)).toBeVisible();
+    await expect(crew.locator('pre')).not.toContainText('Nomor pengganti');
     await expect(crew.getByRole('img', { name: 'Bukti tiket' })).toBeVisible();
 
     const sa = await saContext.newPage();

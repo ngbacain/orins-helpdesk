@@ -5,7 +5,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
 
-export default function HomeReveal({ scope }: { scope: RefObject<HTMLDivElement | null> }) {
+export default function HomeReveal({ scope }: { scope: RefObject<HTMLElement | null> }) {
   useGSAP(() => {
     const target = scope.current?.querySelector('[data-home-reveal]');
     if (!target || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
